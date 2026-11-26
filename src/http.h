@@ -26,8 +26,10 @@ const char *f (const Req *r, const char *key);   /* form(POST体) */
 const char *fp(const Req *r, const char *key);   /* form 优先, 退回 query */
 const char *ck(const Req *r, const char *key);   /* cookie */
 
-/* 启动监听并进入 accept 循环, 每个连接调用 handler(fd, req) */
-void http_serve(int port, void (*handler)(int fd, const Req *r));
+/* 启动监听并进入 accept 循环, 每个连接调用 handler(fd, req);
+ * 循环每 30 秒空闲唤醒一次并调用 on_idle()(定时任务节拍, 可为 NULL) */
+void http_serve(int port, void (*handler)(int fd, const Req *r),
+                void (*on_idle)(void));
 
 /* 响应工具 */
 void resp_html(int fd, const char *body);                            /* 200 text/html */

@@ -8,6 +8,8 @@
 #include "db.h"
 
 #include <signal.h>
+#include <errno.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -241,7 +243,8 @@ static void child_handler(int fd, void (*handler)(int, const Req *))
     _exit(0);
 }
 
-void http_serve(int port, void (*handler)(int fd, const Req *r))
+void http_serve(int port, void (*handler)(int fd, const Req *r),
+                void (*on_idle)(void))
 {
     signal(SIGCHLD, SIG_IGN);            /* 子进程结束自动回收 */
     signal(SIGPIPE, SIG_IGN);
@@ -261,6 +264,21 @@ void http_serve(int port, void (*handler)(int fd, const Req *r))
     fflush(stdout);
 
     for (;;) {
+        /* select 30 秒超时: 空闲时醒来跑任务节拍, 有连接立即处理 */
+        fd_set rfds;
+        FD_ZERO(&rfds);
+        FD_SET(srv, &rfds);
+        struct timeval tv = { 30, 0 };
+        int r = select(srv + 1, &rfds, NULL, NULL, &tv);
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            die("select");
+        }
+        if (r == 0) {
+            if (on_idle) on_idle();      /* 空闲节拍(定时任务) */
+            continue;
+        }
+
         struct sockaddr_in cli;
         socklen_t cl = sizeof cli;
         int cfd = accept(srv, (struct sockaddr *)&cli, &cl);
@@ -268,7 +286,7 @@ void http_serve(int port, void (*handler)(int fd, const Req *r))
         char ip[INET_ADDRSTRLEN] = "-";
         inet_ntop(AF_INET, &cli.sin_addr, ip, sizeof ip);
         snprintf(g_remote, sizeof g_remote, "%s", ip);
-        alarm(0);
+        if (on_idle) on_idle();          /* 有流量时也顺带推进节拍 */
         pid_t pid = fork();
         if (pid == 0) {                   /* 子进程: 处理单个请求 */
             close(srv);

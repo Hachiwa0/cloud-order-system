@@ -1,16 +1,18 @@
-/* task.c —— 后台定时任务线程
- * 周期任务:
- *   每 30 秒  过期预订自动取消并释放预留; 超时提货单自动关闭;
- *             清理过期会话与旧日志;
- *   每 5 分钟 低库存预警写入 task_log;
- *   每天零点后汇总前一日营收进 daily_report。
- * 每次动作都写 task_log, 便于在后台"任务日志"页审计。 */
+/* task.c —— 后台定时任务(单线程节拍)
+ * 调度: main 的 accept 循环每 30 秒空闲唤醒一次并调用 task_tick();
+ * task_tick 内部再按节流间隔分发各任务, 全部动作写入 task_log 供后台审计。
+ *
+ * 周期表:
+ *   每节拍(30s)   过期预订自动取消并释放预留; 超时提货单关闭;
+ *                 清理过期会话与旧日志;
+ *   每分钟        低库存预警;
+ *   每 24 分钟    前一日营收汇总进 daily_report。
+ * 注意: 本模块绝不能引入线程 —— fork 子进程会继承"其他线程持有的锁",
+ * 子进程一旦撞上就会永久死锁(这正是本系统曾复现过的缺陷)。 */
 #include "common.h"
 #include "task.h"
 #include "biz.h"
 #include "db.h"
-
-#include <pthread.h>
 
 static void log_task(const char *task, const char *detail)
 {
@@ -116,30 +118,28 @@ static void cleanup(void)
     }
 }
 
-static void *task_thread(void *arg)
+/* ------------------------------------------------ 节拍入口 ---------------- */
+void task_tick(void)
 {
-    (void)arg;
-    int tick = 0;
-    log_task("startup", "后台任务线程已启动");
-    daily_rollup("启动即汇总");                 /* 部署/重启后立即补齐昨日汇总 */
-    for (;;) {
-        sleep(30);
-        tick++;
-        expire_reservations();
-        cancel_stale_visits();
-        if (tick % 2 == 0) low_stock_check();       /* 每分钟 */
-        if (tick % 20 == 0) cleanup();              /* 每 10 分钟 */
-        if (tick % 48 == 0) daily_rollup("周期汇总"); /* 每 24 分钟兜底 */
-    }
-    return NULL;
-}
+    static time_t last = 0;              /* 节流: 至少间隔 30 秒执行一轮 */
+    static int tick = 0;
+    static int first = 1;
 
-void task_start(void)
-{
-    pthread_t th;
-    if (pthread_create(&th, NULL, task_thread, NULL) != 0) {
-        fprintf(stderr, "[task] 线程创建失败\n");
+    time_t now = time(NULL);
+    if (!first && now - last < 30) return;
+    last = now;
+
+    if (first) {
+        first = 0;
+        log_task("startup", "后台任务已随服务启动");
+        daily_rollup("启动即汇总");      /* 部署/重启后立即补齐昨日汇总 */
         return;
     }
-    pthread_detach(th);
+
+    tick++;
+    expire_reservations();
+    cancel_stale_visits();
+    if (tick % 2 == 0) low_stock_check();        /* 每分钟 */
+    if (tick % 20 == 0) cleanup();               /* 每 10 分钟 */
+    if (tick % 48 == 0) daily_rollup("周期汇总"); /* 每 24 分钟兜底 */
 }

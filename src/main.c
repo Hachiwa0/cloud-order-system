@@ -187,7 +187,6 @@ int main(int argc, char **argv)
     }
     printf("[main] 数据库 %s@%s/%s 连接成功\n",
            g_cfg.db_user, g_cfg.db_host, g_cfg.db_name);
-    task_start();
-    http_serve(g_cfg.port, dispatch);
+    http_serve(g_cfg.port, dispatch, task_tick);
     return 0;
 }

@@ -37,13 +37,16 @@ MYSQL *db_open(void)
 #endif
         mysql_options(g_db, MYSQL_OPT_RECONNECT, &on);
     }
-    if (!mysql_real_connect(g_db, g_cfg.db_host, g_cfg.db_user, g_cfg.db_pass,
-                            g_cfg.db_name, 0, NULL, 0)) {
-        snprintf(g_errbuf, sizeof g_errbuf, "连接数据库失败: %s", mysql_error(g_db));
-        mysql_close(g_db); g_db = NULL;
-        return NULL;
+    /* 连接重试: WSL 等环境下瞬时 connect 失败偶发, 100ms 间隔重试 3 次 */
+    for (int attempt = 0; attempt < 3; attempt++) {
+        if (mysql_real_connect(g_db, g_cfg.db_host, g_cfg.db_user, g_cfg.db_pass,
+                               g_cfg.db_name, 0, NULL, 0))
+            return g_db;
+        if (attempt < 2) usleep(100000);
     }
-    return g_db;
+    snprintf(g_errbuf, sizeof g_errbuf, "连接数据库失败: %s", mysql_error(g_db));
+    mysql_close(g_db); g_db = NULL;
+    return NULL;
 }
 
 void db_close(void)
