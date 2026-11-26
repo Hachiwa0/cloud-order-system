@@ -154,6 +154,17 @@ ck "余额支付结算成功" "$(qs "SELECT status FROM visit WHERE visit_id=$VI
 ck "余额正确扣减(100-29.90)" "$(qs "SELECT balance FROM customer WHERE customer_id=$NEW_ID")" "^70.10$"
 ck "充值不产生销售收款流水" "$(qs "SELECT COUNT(*) FROM payment WHERE visit_id NOT IN (SELECT visit_id FROM visit)")" "^0$"
 
+echo "== 14. 定时任务真实生效(过期预订30秒节拍内自动取消并释放) =="
+curl -s -b "$TD/cust.jar" -X POST "$BASE/reserve" \
+  -d "product_id=2&qty=2&expect_time=$(date -d '-3 hour' '+%Y-%m-%dT%H:%M')" >/dev/null
+RID3=$(qs "SELECT MAX(reservation_id) FROM reservation WHERE customer_id=$NEW_ID AND status='预订中'")
+RES_B=$(qs "SELECT reserved FROM stock WHERE product_id=2 AND slot_id=1")
+sleep 35
+ck "过期预订被定时任务置为已过期" \
+   "$(qs "SELECT status FROM reservation WHERE reservation_id=$RID3")" "已过期"
+RES_A=$(qs "SELECT reserved FROM stock WHERE product_id=2 AND slot_id=1")
+ck "过期释放预留($RES_B->$RES_A)" "$RES_A" "$((RES_B-2))"
+
 echo
 echo "结果: PASS=$PASS FAIL=$FAIL  (临时目录 $TD)"
 rm -rf "$TD"
