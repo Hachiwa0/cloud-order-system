@@ -13,10 +13,21 @@ static char   g_errbuf[256] = "";
 /* ------------------------------------------------ 连接管理 ---------------- */
 MYSQL *db_open(void)
 {
-    if (g_db) return g_db;
+    if (g_db) {
+        /* 长驻进程(定时任务线程)的连接可能因数据库重启而断开, ping 活性 */
+        if (mysql_ping(g_db) == 0) return g_db;
+        mysql_close(g_db);
+        g_db = NULL;
+    }
     g_db = mysql_init(NULL);
     if (!g_db) { snprintf(g_errbuf, sizeof g_errbuf, "mysql_init 失败"); return NULL; }
     mysql_options(g_db, MYSQL_SET_CHARSET_NAME, "utf8mb4");
+#if defined(MARIADB_VERSION_ID)         /* MariaDB: my_bool; MySQL 8: bool */
+    my_bool on = 1;                     /* ping 失败后允许自动重连 */
+#else
+    _Bool on = 1;
+#endif
+    mysql_options(g_db, MYSQL_OPT_RECONNECT, &on);
     if (!mysql_real_connect(g_db, g_cfg.db_host, g_cfg.db_user, g_cfg.db_pass,
                             g_cfg.db_name, 0, NULL, 0)) {
         snprintf(g_errbuf, sizeof g_errbuf, "连接数据库失败: %s", mysql_error(g_db));

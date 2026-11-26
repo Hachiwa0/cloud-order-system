@@ -46,18 +46,24 @@ int stock_id_of(int product_id, int slot_id)
 
 /* ------------------------------------------------ 顾客建档 ---------------- */
 
-/* 按身份证找顾客, 没有则建档(初始密码 123456), 返回 customer_id 或 -1 */
+/* 按身份证找顾客, 没有则建档(初始密码 123456), 返回 customer_id 或 -1
+ * 并发首建同一身份证可能撞 UNIQUE 约束, 失败后重查一次即可拿到对方建好的 */
 long long customer_upsert(const char *name, const char *phone,
                           const char *gender, const char *id_card)
 {
-    char *exist = db_one("SELECT customer_id FROM customer WHERE id_card='%s'",
-                         esc(id_card));
-    if (!exist) return -1;
-    long long id = atoll(exist);
-    if (id > 0) return id;
-    return db_ins("INSERT INTO customer (name, phone, gender, id_card, pwd_hash) "
-                  "VALUES ('%s','%s','%s','%s',%s)",
-                  esc(name), esc(phone), esc(gender), esc(id_card), pwd_sql("123456"));
+    for (int attempt = 0; attempt < 2; attempt++) {
+        char *exist = db_one("SELECT customer_id FROM customer WHERE id_card='%s'",
+                             esc(id_card));
+        if (!exist) return -1;
+        long long id = atoll(exist);
+        if (id > 0) return id;
+        id = db_ins("INSERT INTO customer (name, phone, gender, id_card, pwd_hash) "
+                    "VALUES ('%s','%s','%s','%s',%s)",
+                    esc(name), esc(phone), esc(gender), esc(id_card), pwd_sql("123456"));
+        if (id > 0) return id;           /* 建档成功 */
+        /* 撞 UNIQUE: 对方并发建档已完成, 重查一次 */
+    }
+    return -1;
 }
 
 /* ------------------------------------------------ 创建提货单 -------------- */
