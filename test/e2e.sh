@@ -141,6 +141,16 @@ HDRS=$(curl -s -D - -o /dev/null "$BASE/login")
 ck "安全响应头 X-Frame-Options" "$(echo "$HDRS" | grep -i x-frame)" "DENY"
 ck "安全响应头 nosniff" "$(echo "$HDRS" | grep -i nosniff)" "nosniff"
 
+echo "== 目录穿越攻防 =="
+TRAV=$(curl -s --path-as-is "$BASE/static/../../etc/passwd")
+if echo "$TRAV" | grep -q "root:"; then
+  FAIL=$((FAIL+1)); echo "FAIL 目录穿越泄露 /etc/passwd"
+else
+  PASS=$((PASS+1)); echo "PASS 路径含 .. 被拒(无泄露)"
+fi
+TRAV2=$(curl -s --path-as-is "$BASE/static/%2e%2e/%2e%2e/etc/passwd")
+echo "$TRAV2" | grep -q "root:" && { FAIL=$((FAIL+1)); echo "FAIL 编码穿越仍泄露"; } || { PASS=$((PASS+1)); echo "PASS 编码穿越同样被拒"; }
+
 echo "== 13. 会员充值闭环(充值->余额支付->扣减) =="
 ck "新顾客余额为 0" "$(qs "SELECT balance FROM customer WHERE customer_id=$NEW_ID")" "^0.00$"
 curl -s -b "$TD/admin.jar" -X POST "$BASE/ad_recharge" \

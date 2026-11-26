@@ -64,6 +64,12 @@ static void dispatch(int fd, const Req *r)
     Session s = sess_current(r);
     const char *B = g_cfg.base;
 
+    /* 防目录穿越: URL 解码后路径里不允许出现 ".." */
+    if (strstr(r->path, "..")) {
+        resp_err(fd, 404, "Not Found", "<h1>404</h1>");
+        return;
+    }
+
     /* 静态文件 */
     if (strncmp(r->path, "/static/", 8) == 0) {
         char fs[512];
