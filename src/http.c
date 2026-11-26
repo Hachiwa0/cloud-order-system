@@ -219,13 +219,16 @@ void serve_static(int fd, const char *fs_path, const char *url_ext)
 }
 
 /* ------------------------------------------------ 服务循环 ---------------- */
+static char g_remote[48];                /* fork 前由 accept 循环填好, 子进程只读 */
+
 static void child_handler(int fd, void (*handler)(int, const Req *))
 {
     Req r;
     db_reset();                        /* 关键: 丢弃 fork 继承的连接, 自己重开 */
-    snprintf(r.remote, sizeof r.remote, "-");
     if (read_request(fd, &r) != 0) { close(fd); _exit(0); }
+    snprintf(r.remote, sizeof r.remote, "%s", g_remote);   /* 读完后补来源 IP */
     handler(fd, &r);
+    printf("[req] %s %s <- %s\n", r.method, r.path, r.remote);
     close(fd);
     db_close();
     _exit(0);
@@ -251,8 +254,13 @@ void http_serve(int port, void (*handler)(int fd, const Req *r))
     fflush(stdout);
 
     for (;;) {
-        int cfd = accept(srv, NULL, NULL);
+        struct sockaddr_in cli;
+        socklen_t cl = sizeof cli;
+        int cfd = accept(srv, (struct sockaddr *)&cli, &cl);
         if (cfd < 0) continue;
+        char ip[INET_ADDRSTRLEN] = "-";
+        inet_ntop(AF_INET, &cli.sin_addr, ip, sizeof ip);
+        snprintf(g_remote, sizeof g_remote, "%s", ip);
         alarm(0);
         pid_t pid = fork();
         if (pid == 0) {                   /* 子进程: 处理单个请求 */

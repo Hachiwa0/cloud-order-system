@@ -6,7 +6,10 @@ C 语言核心 + MySQL 的电商库存管理系统（数据库课程大作业，
 
 - 公网部署：https://inventory.example.com/system/（VPS 上 systemd 常驻）
 - 手机端：`apk/out/cloudmart.apk`（WebView 壳，下载地址 https://inventory.example.com/system/cloudmart.apk）
-- 代码量：约 2600 行 C + 300 行 SQL，模块化、无框架、人工可复现
+- 数据库设计：ER 图见 [docs/er.png](docs/er.png)（源文件 docs/er.dot，`dot -Tpng` 重新生成）
+- 代码量：约 2700 行 C + 300 行 SQL，模块化、无框架、人工可复现
+
+![ER图](docs/er.png)
 
 ## 1. 角色与功能对照
 
@@ -69,8 +72,9 @@ make
 # ④ 运行(默认 8088)
 ./bin/inventory
 
-# ⑤ 端到端测试(30 项断言, 需本机 mysql 客户端可查 cloudmart 库)
+# ⑤ 端到端测试(33 项断言) + 并发超卖攻防(20 路抢购)
 bash test/e2e.sh
+bash test/concurrency.sh
 ```
 
 演示账号（种子数据里已建）：
@@ -119,6 +123,8 @@ location /system/ {
 | daily_rollup | 每 24 分钟兜底 | 前一日营收汇总进 daily_report（幂等覆盖） |
 
 所有动作写 `task_log`，后台"任务日志"页可审计（`/ad_tasks`）。
+另设"库存对账"按钮（`/ad_fix_stock`）：按当前单据重算全部 `reserved`，
+用于异常中断后的孤儿预留修复。每个 HTTP 请求会输出 `[req] 方法 路径 <- 来源IP` 访问日志。
 
 ## 6. 数据一致性设计（不超卖的关键）
 

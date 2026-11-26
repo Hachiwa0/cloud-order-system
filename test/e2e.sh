@@ -105,6 +105,15 @@ echo "== 10. 任务日志与并发预留保护 =="
 ck "后台任务有日志" "$(qs "SELECT COUNT(*) FROM task_log")" "[1-9]"
 ck "预留不超库存" "$(qs "SELECT COUNT(*) FROM stock WHERE reserved > qty")" "^0$"
 
+echo "== 11. 后台日报与库存对账 =="
+AD2=$(curl -s -b "$TD/admin.jar" "$BASE/admin")
+ck "日报汇总卡片" "$AD2" "近 7 日营收汇总"
+BEFORE_RES=$(qs "SELECT COALESCE(SUM(reserved),0) FROM stock")
+curl -s -b "$TD/admin.jar" -X POST "$BASE/ad_fix_stock" >/dev/null
+AFTER_RES=$(qs "SELECT COALESCE(SUM(reserved),0) FROM stock")
+ck "对账不改变总量($BEFORE_RES->$AFTER_RES)" "$AFTER_RES" "^$BEFORE_RES$"
+ck "对账已记入任务日志" "$(qs "SELECT COUNT(*) FROM task_log WHERE task='repair_stock'")" "[1-9]"
+
 echo
 echo "结果: PASS=$PASS FAIL=$FAIL  (临时目录 $TD)"
 rm -rf "$TD"

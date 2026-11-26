@@ -1,0 +1,41 @@
+// ER 图 —— 云仓优选库存管理系统 (graphviz)
+// 生成: dot -Tpng docs/er.dot -o docs/er.png
+graph ER {
+    layout=dot; rankdir=LR; splines=true; nodesep=0.5; ranksep=1.1;
+    fontname="Noto Sans CJK SC";
+    node [shape=box, style="rounded,filled", fontname="Noto Sans CJK SC", fontsize=11, margin="0.22,0.12"];
+    edge [fontname="Noto Sans CJK SC", fontsize=10, color="#56707a"];
+
+    zone      [label=<<b>分区 zone</b><br/>zone_id PK<br/>name UK · location>, fillcolor="#e6f7f1"];
+    product   [label=<<b>商品 product</b><br/>product_id PK<br/>zone_id FK<br/>name · spec · price<br/>warn_qty>, fillcolor="#ffffff"];
+    slot      [label=<<b>库位 slot</b><br/>slot_id PK<br/>zone_id FK<br/>code UK · open/close<br/>active>, fillcolor="#ffffff"];
+    customer  [label=<<b>顾客 customer</b><br/>customer_id PK<br/>name · phone · gender<br/>id_card UK · balance>, fillcolor="#e6f7f1"];
+    staff     [label=<<b>员工 staff</b><br/>staff_id PK<br/>role · title · phone<br/>work_status · schedule_perm<br/>zone_id FK>, fillcolor="#ffffff"];
+    stock     [label=<<b>库存 stock</b><br/>stock_id PK<br/>product_id FK · slot_id FK<br/>qty · reserved<br/><i>UNIQUE(商品,库位)</i>>, fillcolor="#fff7e6"];
+    stock_in  [label=<<b>入库单 stock_in</b><br/>in_id PK<br/>product_id FK · slot_id FK<br/>staff_id FK · qty>, fillcolor="#ffffff"];
+    reserv    [label=<<b>预订 reservation</b><br/>reservation_id PK<br/>customer_id FK · product_id FK<br/>slot_id FK · qty<br/>expect_time · status>, fillcolor="#e6f7f1"];
+    visit     [label=<<b>提货单 visit</b><br/>visit_id PK<br/>customer_id FK · product_id FK<br/>slot_id FK · staff_id FK<br/>from_rid FK · qty · unit_price<br/>status · amount · member/cash>, fillcolor="#e6f7f1"];
+    payment   [label=<<b>收款 payment</b><br/>pay_id PK<br/>visit_id FK · staff_id FK<br/>amount · method>, fillcolor="#ffffff"];
+    shift     [label=<<b>排班 shift</b><br/>shift_id PK<br/>staff_id FK · slot_id FK<br/>work_date · period · status<br/><i>UNIQUE(人,位,日,班)</i>>, fillcolor="#ffffff"];
+
+    zone    -- product  [label="1:N"];
+    zone    -- slot     [label="1:N"];
+    zone    -- staff    [label="1:0..1", style=dashed];
+    product -- stock    [label="1:N"];
+    slot    -- stock    [label="1:N"];
+    product -- stock_in [label="1:N"];
+    slot    -- stock_in [label="1:N"];
+    staff   -- stock_in [label="1:N"];
+    customer-- reserv   [label="1:N"];
+    product -- reserv   [label="1:N"];
+    slot    -- reserv   [label="1:0..1", style=dashed];
+    customer-- visit    [label="1:N"];
+    product -- visit    [label="1:N"];
+    slot    -- visit    [label="1:0..1", style=dashed];
+    staff   -- visit    [label="1:0..1", style=dashed];
+    reserv  -- visit    [label="1:0..1", style=dashed];
+    visit   -- payment  [label="1:1"];
+    staff   -- payment  [label="1:0..1", style=dashed];
+    staff   -- shift    [label="1:N"];
+    slot    -- shift    [label="1:N"];
+}
