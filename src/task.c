@@ -84,16 +84,24 @@ static void low_stock_check(void)
     if (names[0]) log_task("low_stock", names);
 }
 
-/* 汇总昨日营收(幂等: ON DUPLICATE KEY 覆盖) */
-static void daily_rollup(void)
+/* 汇总昨日营收(幂等: ON DUPLICATE KEY 覆盖)
+ * 注意: 不能用 mysql_insert_id 判成败 —— INSERT...SELECT 场景它恒为 0;
+ * 这里用 db_x 的受影响行数(插入=1, 覆盖=2, 无变化=0, 出错=-1) */
+static void daily_rollup(const char *when)
 {
-    long long rows = db_ins(
+    long long rows = db_x(
         "INSERT INTO daily_report (day, orders, revenue) "
         "SELECT DATE(paid_at), COUNT(*), SUM(amount) FROM payment "
         "WHERE DATE(paid_at) = SUBDATE(CURDATE(), 1) "
         "GROUP BY DATE(paid_at) "
         "ON DUPLICATE KEY UPDATE orders = VALUES(orders), revenue = VALUES(revenue)");
-    if (rows > 0) log_task("daily_rollup", "昨日营收已汇总进 daily_report");
+    if (rows < 0) {
+        log_task("daily_rollup", "汇总失败");
+        return;
+    }
+    char d[96];
+    snprintf(d, sizeof d, "%s: 受影响 %lld 行", when, rows);
+    log_task("daily_rollup", d);
 }
 
 /* 清理过期会话与 7 天前的任务日志 */
@@ -113,6 +121,7 @@ static void *task_thread(void *arg)
     (void)arg;
     int tick = 0;
     log_task("startup", "后台任务线程已启动");
+    daily_rollup("启动即汇总");                 /* 部署/重启后立即补齐昨日汇总 */
     for (;;) {
         sleep(30);
         tick++;
@@ -120,7 +129,7 @@ static void *task_thread(void *arg)
         cancel_stale_visits();
         if (tick % 2 == 0) low_stock_check();       /* 每分钟 */
         if (tick % 20 == 0) cleanup();              /* 每 10 分钟 */
-        if (tick % 48 == 0) daily_rollup();         /* 每 24 分钟兜底 */
+        if (tick % 48 == 0) daily_rollup("周期汇总"); /* 每 24 分钟兜底 */
     }
     return NULL;
 }

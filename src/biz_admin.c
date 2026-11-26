@@ -616,6 +616,36 @@ void ad_report(int fd, Req *r, Session *s)
                     h(row[0]), h(row[1]), row[2], atof(row[3]));
         mysql_free_result(top);
     }
+    sb_addf(&b, "</table>");
+
+    /* 时段分布: 区间订单按小时聚合, 条形图掌握客流规律 */
+    sb_addf(&b, "<h2 style=\"margin-top:14px\">时段分布(区间订单按小时)</h2>"
+        "<table><tr><th>时段</th><th>订单数</th><th width=320>分布</th><th>营收 ¥</th></tr>");
+    res = db_q("SELECT HOUR(paid_at), COUNT(*), SUM(amount) FROM payment "
+               "WHERE DATE(paid_at) BETWEEN '%s' AND '%s' "
+               "GROUP BY HOUR(paid_at) ORDER BY HOUR(paid_at)",
+               esc(from), esc(to));
+    long cnt[24] = {0};
+    double rev[24] = {0};
+    long maxn = 1;
+    if (res) {
+        for (MYSQL_ROW row = mysql_fetch_row(res); row; row = mysql_fetch_row(res)) {
+            int hr = atoi(row[0]);
+            cnt[hr] = atol(row[1]);
+            rev[hr] = atof(row[2]);
+            if (cnt[hr] > maxn) maxn = cnt[hr];
+        }
+        mysql_free_result(res);
+    }
+    for (int hr = 0; hr < 24; hr++) {
+        if (cnt[hr] == 0) continue;
+        int w = (int)(cnt[hr] * 300 / maxn);
+        if (w < 4) w = 4;
+        sb_addf(&b, "<tr><td>%02d:00-%02d:59</td><td>%ld</td>"
+                    "<td><div style=\"background:#0a7d6f;height:10px;width:%dpx;"
+                    "border-radius:3px\"></div></td><td>%.2f</td></tr>",
+                hr, hr, cnt[hr], w, rev[hr]);
+    }
     sb_addf(&b, "</table></div>");
     page(fd, r, s, "营收统计", b.p);
     sb_free(&b);
