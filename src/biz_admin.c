@@ -25,7 +25,10 @@ static void subnav(SB *b)
         "<a href=\"%s/ad_zones\">分区</a><a href=\"%s/ad_slots\">库位</a>"
         "<a href=\"%s/ad_staff\">员工</a><a href=\"%s/ad_shifts\">排班</a>"
         "<a href=\"%s/ad_report\">报表</a><a href=\"%s/ad_customer\">顾客</a>"
-        "<a href=\"%s/ad_tasks\">任务日志</a></div>", B, B, B, B, B, B, B, B, B);
+        "<a href=\"%s/ad_tasks\">任务日志</a>"
+        "<form method=post action=\"%s/ad_fix_stock\" class=row style=display:inline>"
+        "<button class=del>库存对账</button></form></div>",
+        B, B, B, B, B, B, B, B, B, B);
 }
 
 /* 概览统计小卡片 */
@@ -629,6 +632,30 @@ void ad_customer(int fd, Req *r, Session *s)
     sb_addf(&b, "</div>");
     page(fd, r, s, "顾客查询", b.p);
     sb_free(&b);
+}
+
+/* ================================================ 库存对账修复 ========== */
+/* reserved 是"活动占用"的冗余计数, 异常中断可能留下孤儿预留。
+ * 本操作按当前单据重算: reserved = 进行中提货单 + 预订中预订 的按库位合计 */
+void ad_fix_stock(int fd, Req *r, Session *s)
+{
+    (void)s;
+    (void)r;
+    long long rows = db_x(
+        "UPDATE stock s SET s.reserved = "
+        "  COALESCE((SELECT SUM(v.qty) FROM visit v "
+        "    WHERE v.status='进行中' AND v.product_id=s.product_id "
+        "    AND v.slot_id=s.slot_id), 0) + "
+        "  COALESCE((SELECT SUM(rr.qty) FROM reservation rr "
+        "    WHERE rr.status='预订中' AND rr.product_id=s.product_id "
+        "    AND rr.slot_id=s.slot_id), 0)");
+    if (rows < 0) {
+        goto_msg(fd, "/admin", "对账失败,请查看服务日志");
+        return;
+    }
+    db_x("INSERT INTO task_log (task, detail) VALUES ('repair_stock', '%s')",
+         esc("管理员手动对账,重算全部库存预留"));
+    goto_msg(fd, "/admin", "库存对账完成,已按单据重算全部预留");
 }
 
 /* ================================================ 定时任务日志 =========== */

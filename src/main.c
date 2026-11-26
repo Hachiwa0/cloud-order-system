@@ -42,6 +42,7 @@ static Route routes[] = {
     {"/ad_report",       "admin", ad_report},
     {"/ad_customer",     "admin", ad_customer},
     {"/ad_tasks",        "admin", ad_tasks},
+    {"/ad_fix_stock",    "admin", ad_fix_stock},
 };
 
 /* 角色门槛: ""=公开, customer=顾客, staff=店员或管理员, admin=仅管理员 */

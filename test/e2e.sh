@@ -11,7 +11,7 @@ ck() { # ck <名称> <数据> <关键字>
   if echo "$2" | grep -q "$3"; then PASS=$((PASS+1)); echo "PASS $1";
   else FAIL=$((FAIL+1)); echo "FAIL $1 (未找到: $3)"; fi
 }
-qs() { mysql -ucloudmart -pCHANGE_ME_DB_PASSWORD -h127.0.0.1 cloudmart -N -e "$1" 2>/dev/null; }
+qs() { mysql --default-character-set=utf8mb4 -ucloudmart -pCHANGE_ME_DB_PASSWORD -h127.0.0.1 cloudmart -N -e "$1" 2>/dev/null; }
 
 echo "== 1. 公开页面 =="
 HOME_HTML=$(curl -s "$BASE/")

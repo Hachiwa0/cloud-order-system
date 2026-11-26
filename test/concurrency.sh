@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# concurrency.sh —— 并发超卖攻防测试
+# 20 个并发预订同时抢同一商品, 可用量不足以全满足:
+#   断言 1: 任意库存行的 reserved 永不 > qty (约束+条件UPDATE双保险)
+#   断言 2: 实际预留增量 <= 可用量
+#   断言 3: 部分请求成功部分失败(竞争真实发生)
+# 用法: bash test/concurrency.sh [BASE_URL]  (默认 http://127.0.0.1:8088)
+set -u
+BASE="${1:-http://127.0.0.1:8088}"
+TD="$(mktemp -d)"
+N=20; QTY=5
+RAND=$RANDOM
+IDCARD="11010119850101$(printf %04d $((RAND % 10000)))"
+EXPECT=$(date -d '+2 hour' '+%Y-%m-%dT%H:%M')
+PID_PROD=3                                   # 双肩包, 库位C01
+qs() { mysql --default-character-set=utf8mb4 -ucloudmart -pCHANGE_ME_DB_PASSWORD -h127.0.0.1 cloudmart -N -e "$1" 2>/dev/null; }
+
+echo "== 准备: 建测试顾客并登录 =="
+curl -s -c "$TD/c.jar" -X POST "$BASE/reg" \
+  -d "name=并发用户$RAND&phone=136$RAND&gender=男&id_card=$IDCARD&password=test123" >/dev/null
+CID=$(qs "SELECT customer_id FROM customer WHERE id_card='$IDCARD'")
+echo "customer_id=$CID"
+
+BEFORE=$(qs "SELECT COALESCE(SUM(reserved),0) FROM stock WHERE product_id=$PID_PROD")
+AVAIL=$(qs "SELECT COALESCE(SUM(qty-reserved),0) FROM stock WHERE product_id=$PID_PROD")
+echo "抢购前: 已预留=$BEFORE 可用=$AVAIL (将发起 ${N}x${QTY}=$((N*QTY)) 件并发预订)"
+
+echo "== 发起 $N 路并发预订 =="
+for i in $(seq 1 $N); do
+  curl -s -b "$TD/c.jar" -X POST "$BASE/reserve" \
+    -d "product_id=$PID_PROD&qty=$QTY&expect_time=$EXPECT" -o /dev/null &
+done
+wait
+sleep 0.5
+
+AFTER=$(qs "SELECT COALESCE(SUM(reserved),0) FROM stock WHERE product_id=$PID_PROD")
+OK_N=$(qs "SELECT COUNT(*) FROM reservation WHERE customer_id=$CID AND status='预订中'")
+FAIL=0
+
+OVER=$(qs "SELECT COUNT(*) FROM stock WHERE reserved > qty")
+[ "$OVER" = "0" ] && echo "PASS 断言1: 无任何超卖(reserved<=qty)" || { echo "FAIL 断言1: $OVER 行超卖"; FAIL=1; }
+
+GAIN=$((AFTER-BEFORE))
+[ "$GAIN" -le "$AVAIL" ] && echo "PASS 断言2: 预留增量 $GAIN <= 可用 $AVAIL" || { echo "FAIL 断言2: 增量 $GAIN > 可用 $AVAIL"; FAIL=1; }
+
+if [ "$OK_N" -ge 1 ] && [ "$OK_N" -lt "$N" ]; then
+  echo "PASS 断言3: 竞争真实发生 ($OK_N/$N 成功, 其余被拒)"
+elif [ "$OK_N" -eq "$N" ] && [ "$GAIN" -le "$AVAIL" ]; then
+  echo "PASS 断言3: 全部成功且未超卖(可用量充足)"
+else
+  echo "FAIL 断言3: 成功 $OK_N/$N"; FAIL=1
+fi
+
+echo "== 清理测试数据 =="
+# 注意: MariaDB 多表 UPDATE 对同一条目标行只应用一次,
+# 必须先按库位把待释放数量汇总, 再一次减掉
+qs "UPDATE stock s JOIN (
+      SELECT slot_id, SUM(qty) AS total FROM reservation
+      WHERE customer_id=$CID AND status='预订中' GROUP BY slot_id
+    ) t ON t.slot_id = s.slot_id
+    SET s.reserved = s.reserved - t.total" >/dev/null
+qs "DELETE FROM reservation WHERE customer_id=$CID" >/dev/null
+qs "DELETE FROM session WHERE ref_id=$CID AND role='customer'" >/dev/null
+qs "DELETE FROM customer WHERE customer_id=$CID" >/dev/null
+FINAL=$(qs "SELECT COALESCE(SUM(reserved),0) FROM stock WHERE product_id=$PID_PROD")
+echo "清理后已预留=$FINAL (应恢复为 $BEFORE)"
+[ "$FINAL" = "$BEFORE" ] || { echo "FAIL 清理未复原"; FAIL=1; }
+
+echo
+rm -rf "$TD"
+[ "$FAIL" -eq 0 ] && echo "并发测试全部通过"
+exit $FAIL
