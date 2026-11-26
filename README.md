@@ -161,7 +161,16 @@ bash apk/build_apk.sh     # aapt2 + smali + jarsigner, 产物 apk/out/cloudmart.
 targetSdk 28 + v1 签名（jarsigner），可直接侧载安装。已部署到
 https://inventory.example.com/system/cloudmart.apk。
 
-## 8. 已知边界与后续改进
+## 8. 故障排查
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 本地 e2e 偶发批量 FAIL(不同用例) | WSL2 回环在大量短连接风暴下的网络抖动(应用层已带连接重试+超时) | 重跑即可; 生产真内核环境稳定, 以 `bash test/e2e.sh https://inventory.example.com/system` 为权威 |
+| 数据库重启后任务线程不再写日志 | 旧版本无重连逻辑 | 现版本已带 ping+RECONNECT+读写超时, 30 秒内自愈 |
+| 中文入库变 ???? | 导入时客户端字符集不是 utf8mb4 | 导入必须带 `--default-character-set=utf8mb4` |
+| systemd 显示 exit-code 失败 | 旧版本 SIGTERM 处理器把信号号当退出码 | 已修复, `systemctl show inventory -p Result` 应为 success |
+
+## 9. 已知边界与后续改进
 
 - 课程作业级安全：密码无盐 SHA-256、无 CSRF token、无 HTTPS cookie 标志位
   (部署侧由 nginx TLS 兜底)；生产应换 bcrypt/argon2 + SameSite cookie
