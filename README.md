@@ -75,7 +75,7 @@ make
 # ④ 运行(默认 8088)
 ./bin/inventory
 
-# ⑤ 端到端测试(45 项断言) + 全路由巡检(26 项) + 并发超卖攻防(20 路抢购)
+# ⑤ 端到端测试(51 项断言, 含定时任务实战/目录穿越攻防/并发双结算) + 全路由巡检(26 项) + 并发超卖攻防(20 路抢购)
 bash test/e2e.sh
 bash test/pages.sh
 bash test/concurrency.sh
