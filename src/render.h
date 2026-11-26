@@ -17,6 +17,9 @@ void  sb_free(SB *b);
 /* HTML 转义(& < > " '), 轮转缓冲池, 单次拼接内最多 8 个 */
 const char *h(const char *s);
 
+/* URL 段编码(RFC3986 保留字符转 %XX, 中文按 UTF-8 编码), 轮转缓冲池 */
+const char *urlenc(const char *s);
+
 /* 输出整页: 布局 + 按角色导航 + ?msg= 提示条 + body 片段 */
 void page(int fd, const Req *r, const Session *s,
           const char *title, const char *body_html);

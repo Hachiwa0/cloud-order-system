@@ -51,6 +51,23 @@ const char *h(const char *s)
     return o;
 }
 
+/* ------------------------------------------------ URL 编码 ---------------- */
+const char *urlenc(const char *s)
+{
+    static char pool[4][1025];
+    static int idx = 0;
+    if (!s) s = "";
+    char *o = pool[idx];
+    idx = (idx + 1) % 4;
+    size_t j = 0;
+    for (const char *p = s; *p && j + 4 < sizeof pool[0]; p++) {
+        if (isalnum((unsigned char)*p) || strchr("-_.~", *p)) o[j++] = *p;
+        else j += (size_t)sprintf(o + j, "%%%02X", (unsigned char)*p);
+    }
+    o[j] = '\0';
+    return o;
+}
+
 /* ------------------------------------------------ 页面骨架 ----------------- */
 /* 按登录角色生成导航链接 */
 static void nav_links(SB *b, const Session *s)

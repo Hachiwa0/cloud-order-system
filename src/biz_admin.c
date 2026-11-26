@@ -12,7 +12,7 @@
 static void goto_msg(int fd, const char *path, const char *msg)
 {
     char loc[256];
-    snprintf(loc, sizeof loc, "%s%s?msg=%s", g_cfg.base, path, msg);
+    snprintf(loc, sizeof loc, "%s%s?msg=%s", g_cfg.base, path, urlenc(msg));
     redirect(fd, loc, NULL);
 }
 

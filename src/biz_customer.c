@@ -9,23 +9,7 @@
 
 /* ------------------------------------------------ 小工具 ------------------ */
 
-/* URL 编码(轮转缓冲), 用于 ?msg= 中文提示 */
-static const char *urlenc(const char *s)
-{
-    static char pool[4][1025];
-    static int idx = 0;
-    char *o = pool[idx];
-    idx = (idx + 1) % 4;
-    size_t j = 0;
-    for (const char *p = s; *p && j + 4 < sizeof pool[0]; p++) {
-        if (isalnum((unsigned char)*p) || strchr("-_.~", *p)) o[j++] = *p;
-        else j += (size_t)sprintf(o + j, "%%%02X", (unsigned char)*p);
-    }
-    o[j] = '\0';
-    return o;
-}
-
-/* 带提示跳转 */
+/* 带提示跳转(msg 经 urlenc 统一编码, 见 render.c) */
 static void goto_msg(int fd, const char *path, const char *msg)
 {
     char loc[256];
