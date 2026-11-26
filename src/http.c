@@ -87,24 +87,37 @@ const char *ck(const Req *r, const char *k)
 static int read_request(int fd, Req *r)
 {
     memset(r, 0, sizeof *r);
-    char head[8192];
-    size_t got = 0;
-    while (got < sizeof head - 1) {
-        ssize_t n = recv(fd, head + got, 1, 0);      /* 单字节读直至找到头尾边界 */
-        if (n <= 0) return -1;
-        got++;
-        if (got >= 4 && memcmp(head + got - 4, "\r\n\r\n", 4) == 0) break;
-    }
-    head[got] = '\0';
+    static char buf[32768];              /* 头+体整体缓冲(子进程内单请求, 静态即可) */
+    size_t got = 0, head_end = 0;
 
-    /* 请求行: METHOD SP PATH SP HTTP/x.x */
+    /* 1) 分块读取, 直到出现 "\r\n\r\n" 头部结束边界 */
+    while (got < sizeof buf - 1) {
+        ssize_t n = recv(fd, buf + got, sizeof buf - 1 - got, 0);
+        if (n <= 0) return -1;
+        size_t old = got;
+        got += (size_t)n;
+        for (size_t i = old > 3 ? old - 3 : 0; i + 4 <= got; i++) {
+            if (memcmp(buf + i, "\r\n\r\n", 4) == 0) { head_end = i + 4; break; }
+        }
+        if (head_end) break;
+    }
+    if (!head_end) return -1;
+
+    /* 2) 头部区另拷一份做行解析(不破坏 buf 里的请求体) */
+    char head[8192];
+    size_t hl = head_end - 2;                /* 去掉结尾的 \r\n, 留行结构给 strtok */
+    if (hl >= sizeof head) hl = sizeof head - 1;
+    memcpy(head, buf, hl);
+    head[hl] = '\0';
+
+    /* 3) 请求行: METHOD SP PATH SP HTTP/x.x */
     char rawpath[600] = "";
     if (sscanf(head, "%7s %599s", r->method, rawpath) != 2) return -1;
     char *qm = strchr(rawpath, '?');
     if (qm) { parse_pairs(r->q, &r->nq, 16, qm + 1); *qm = '\0'; }
     url_decode(rawpath, r->path, sizeof r->path);
 
-    /* 头部: Content-Length 与 Cookie */
+    /* 4) 头部: Content-Length 与 Cookie */
     long content_len = 0;
     for (char *line = strtok(head, "\r\n"); line; line = strtok(NULL, "\r\n")) {
         if (strncasecmp(line, "Content-Length:", 15) == 0)
@@ -122,10 +135,13 @@ static int read_request(int fd, Req *r)
         }
     }
 
-    /* 请求体(仅 urlencoded 表单, 上限保护) */
+    /* 5) 请求体: buf 里已带的部分 + 继续读满 Content-Length(上限保护) */
     if (content_len > 0) {
         if (content_len > (long)sizeof r->body - 1) content_len = (long)sizeof r->body - 1;
-        size_t n = 0;
+        size_t have = got - head_end;
+        if (have > (size_t)content_len) have = (size_t)content_len;
+        memcpy(r->body, buf + head_end, have);
+        size_t n = have;
         while (n < (size_t)content_len) {
             ssize_t k = recv(fd, r->body + n, content_len - n, 0);
             if (k <= 0) break;

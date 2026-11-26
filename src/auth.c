@@ -66,7 +66,7 @@ void sess_login(int fd, const char *role, int ref_id,
          esc(token), esc(role), ref_id, esc(name));
     char cookie[128];
     snprintf(cookie, sizeof cookie,
-             "cm_token=%s; Path=/; HttpOnly; Max-Age=604800", token);
+             "cm_token=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800", token);
     redirect(fd, loc, cookie);
 }
 
@@ -74,7 +74,7 @@ void sess_logout(int fd, const Req *r)
 {
     const char *tok = ck(r, "cm_token");
     if (tok[0]) db_x("DELETE FROM session WHERE token='%s'", esc(tok));
-    redirect(fd, g_cfg.base, "cm_token=; Path=/; Max-Age=0");
+    redirect(fd, g_cfg.base, "cm_token=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
 }
 
 /* 与建表约定一致: pwd_hash = SHA2(CONCAT('cm:',明文),256) */

@@ -84,6 +84,19 @@ void ad_home(int fd, Req *r, Session *s)
         mysql_free_result(res);
     }
     sb_addf(&b, "</table></div>");
+
+    /* 近 7 日营收汇总(由定时任务每日写入 daily_report) */
+    sb_addf(&b, "<div class=card><h2>近 7 日营收汇总(daily_report)</h2><table>"
+                "<tr><th>日期</th><th>订单数</th><th>营收 ¥</th></tr>");
+    res = db_q("SELECT day, orders, revenue FROM daily_report "
+               "ORDER BY day DESC LIMIT 7");
+    if (res) {
+        for (MYSQL_ROW row = mysql_fetch_row(res); row; row = mysql_fetch_row(res))
+            sb_addf(&b, "<tr><td>%s</td><td>%s</td><td>%.2f</td></tr>",
+                    row[0], row[1], atof(row[2]));
+        mysql_free_result(res);
+    }
+    sb_addf(&b, "</table></div>");
     page(fd, r, s, "后台概览", b.p);
     sb_free(&b);
 }
