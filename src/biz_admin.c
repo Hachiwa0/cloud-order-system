@@ -598,7 +598,25 @@ void ad_report(int fd, Req *r, Session *s)
         }
         mysql_free_result(res);
     }
-    sb_addf(&b, "<tr><th>合计</th><th></th><th>%.2f</th></tr></table></div>", total);
+    sb_addf(&b, "<tr><th>合计</th><th></th><th>%.2f</th></tr></table>", total);
+
+    /* 销售排行: 区间内销量 Top5(按已结算提货单) */
+    sb_addf(&b, "<h2 style=\"margin-top:14px\">销售排行(区间销量 Top5)</h2>"
+        "<table><tr><th>商品</th><th>分区</th><th>销量</th><th>销售额 ¥</th></tr>");
+    MYSQL_RES *top = db_q(
+        "SELECT p.name, z.name, SUM(w.qty), SUM(w.amount) "
+        "FROM visit w JOIN product p ON p.product_id=w.product_id "
+        "JOIN zone z ON z.zone_id=p.zone_id "
+        "WHERE w.status='已结算' AND DATE(w.finished_at) BETWEEN '%s' AND '%s' "
+        "GROUP BY p.product_id, p.name, z.name ORDER BY SUM(w.qty) DESC LIMIT 5",
+        esc(from), esc(to));
+    if (top) {
+        for (MYSQL_ROW row = mysql_fetch_row(top); row; row = mysql_fetch_row(top))
+            sb_addf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%.2f</td></tr>",
+                    h(row[0]), h(row[1]), row[2], atof(row[3]));
+        mysql_free_result(top);
+    }
+    sb_addf(&b, "</table></div>");
     page(fd, r, s, "营收统计", b.p);
     sb_free(&b);
 }
@@ -643,8 +661,46 @@ void ad_customer(int fd, Req *r, Session *s)
         sb_addf(&b, "</table>");
     }
     sb_addf(&b, "</div>");
+
+    /* 会员充值(余额收入的唯一入口, 不计入销售营收) */
+    sb_addf(&b, "<div class=\"card narrow\"><h2>会员充值</h2>"
+        "<form method=post action=\"%s/ad_recharge\">"
+        "<p><label>顾客</label><select name=customer_id>", g_cfg.base);
+    MYSQL_RES *cs = db_q("SELECT customer_id, name, phone, balance FROM customer "
+                         "ORDER BY customer_id");
+    if (cs) {
+        for (MYSQL_ROW cr = mysql_fetch_row(cs); cr; cr = mysql_fetch_row(cs))
+            sb_addf(&b, "<option value=%s>%s(%s) 余%s元</option>",
+                    cr[0], h(cr[1]), h(cr[2]), cr[3]);
+        mysql_free_result(cs);
+    }
+    sb_addf(&b, "</select><label>金额</label>"
+        "<input name=amount type=number step=0.01 value=100 min=0.01></p>"
+        "<button>充值</button></form></div>");
     page(fd, r, s, "顾客查询", b.p);
     sb_free(&b);
+}
+
+/* ================================================ 会员充值 =============== */
+void ad_recharge(int fd, Req *r, Session *s)
+{
+    long cid = num_or(fp(r, "customer_id"), 0);
+    double amount = fnum_or(fp(r, "amount"), 0);
+    if (cid <= 0 || amount <= 0 || amount > 100000) {
+        goto_msg(fd, "/ad_customer", "充值参数不合法");
+        return;
+    }
+    db_tx_begin();
+    if (db_x("UPDATE customer SET balance = balance + %.2f WHERE customer_id=%ld",
+             amount, cid) != 1 ||
+        db_x("INSERT INTO recharge (customer_id, amount, staff_id) "
+             "VALUES (%ld, %.2f, %d)", cid, amount, s->ref_id) < 0) {
+        db_tx_rollback();
+        goto_msg(fd, "/ad_customer", "充值失败,已回滚");
+        return;
+    }
+    db_tx_commit();
+    goto_msg(fd, "/ad_customer", "充值成功");
 }
 
 /* ================================================ 库存对账修复 ========== */

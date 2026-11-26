@@ -41,6 +41,7 @@ static Route routes[] = {
     {"/ad_shifts",       "admin", ad_shifts},
     {"/ad_report",       "admin", ad_report},
     {"/ad_customer",     "admin", ad_customer},
+    {"/ad_recharge",     "admin", ad_recharge},
     {"/ad_tasks",        "admin", ad_tasks},
     {"/ad_fix_stock",    "admin", ad_fix_stock},
 };

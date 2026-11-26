@@ -42,8 +42,8 @@ USE cloudmart;
 
 SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS payment, visit, reservation, stock_in, stock, shift,
-                   session, task_log, daily_report, product, slot, zone,
-                   customer, staff;
+                   session, task_log, daily_report, recharge, product, slot,
+                   zone, customer, staff;
 SET FOREIGN_KEY_CHECKS = 1;
 
 -- ---------------------------------------------------------------- 基础档案 --
@@ -171,6 +171,16 @@ CREATE TABLE payment (
   FOREIGN KEY (visit_id) REFERENCES visit(visit_id),
   FOREIGN KEY (staff_id) REFERENCES staff(staff_id)
 ) ENGINE=InnoDB COMMENT='收款流水';
+
+CREATE TABLE recharge (
+  recharge_id INT AUTO_INCREMENT PRIMARY KEY,
+  customer_id INT NOT NULL,
+  amount      DECIMAL(10,2) NOT NULL CHECK (amount > 0),
+  staff_id    INT NULL COMMENT '经办店员/管理员',
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (customer_id) REFERENCES customer(customer_id),
+  FOREIGN KEY (staff_id) REFERENCES staff(staff_id)
+) ENGINE=InnoDB COMMENT='会员充值流水(余额收入, 不计入销售营收)';
 
 -- ------------------------------------------------------------------ 排班 --
 CREATE TABLE shift (

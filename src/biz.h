@@ -37,6 +37,7 @@ void ad_staff      (int fd, Req *r, Session *s);  /* 员工管理 */
 void ad_shifts     (int fd, Req *r, Session *s);  /* 排班管理 */
 void ad_report     (int fd, Req *r, Session *s);  /* 营收统计报表 */
 void ad_customer   (int fd, Req *r, Session *s);  /* 顾客详细信息查询 */
+void ad_recharge   (int fd, Req *r, Session *s);  /* 会员充值 */
 void ad_tasks      (int fd, Req *r, Session *s);  /* 定时任务日志 */
 void ad_fix_stock  (int fd, Req *r, Session *s);  /* 库存对账: 重算预留 */
 

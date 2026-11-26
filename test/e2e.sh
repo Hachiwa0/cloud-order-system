@@ -141,6 +141,19 @@ HDRS=$(curl -s -D - -o /dev/null "$BASE/login")
 ck "安全响应头 X-Frame-Options" "$(echo "$HDRS" | grep -i x-frame)" "DENY"
 ck "安全响应头 nosniff" "$(echo "$HDRS" | grep -i nosniff)" "nosniff"
 
+echo "== 13. 会员充值闭环(充值->余额支付->扣减) =="
+ck "新顾客余额为 0" "$(qs "SELECT balance FROM customer WHERE customer_id=$NEW_ID")" "^0.00$"
+curl -s -b "$TD/admin.jar" -X POST "$BASE/ad_recharge" \
+  -d "customer_id=$NEW_ID&amount=100" >/dev/null
+ck "充值入账" "$(qs "SELECT balance FROM customer WHERE customer_id=$NEW_ID")" "^100.00$"
+ck "充值流水在案" "$(qs "SELECT COUNT(*) FROM recharge WHERE customer_id=$NEW_ID")" "^1$"
+curl -s -b "$TD/cust.jar" -X POST "$BASE/arrive" -d "product_id=2&qty=1" >/dev/null
+VID3=$(qs "SELECT visit_id FROM visit WHERE customer_id=$NEW_ID AND status='进行中' LIMIT 1")
+curl -s -b "$TD/clerk.jar" -X POST "$BASE/cl_settle" -d "vid=$VID3&method=会员余额" >/dev/null
+ck "余额支付结算成功" "$(qs "SELECT status FROM visit WHERE visit_id=$VID3")" "已结算"
+ck "余额正确扣减(100-29.90)" "$(qs "SELECT balance FROM customer WHERE customer_id=$NEW_ID")" "^70.10$"
+ck "充值不产生销售收款流水" "$(qs "SELECT COUNT(*) FROM payment WHERE visit_id NOT IN (SELECT visit_id FROM visit)")" "^0$"
+
 echo
 echo "结果: PASS=$PASS FAIL=$FAIL  (临时目录 $TD)"
 rm -rf "$TD"

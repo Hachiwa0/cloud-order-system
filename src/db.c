@@ -100,17 +100,24 @@ long long db_ins(const char *fmt, ...)
 
 char *db_one(const char *fmt, ...)
 {
-    /* 注意: 不能把 vsql 的静态缓冲直接回传给 db_q("%s"),
-     * 静态缓冲会自我覆盖; 这里用栈缓冲中转 */
+    /* 注意两点:
+     * 1) 不能把 vsql 的静态缓冲直接回传给 db_q("%s"), 静态缓冲会自我覆盖,
+     *    这里用栈缓冲中转;
+     * 2) 返回值用 4 槽轮转缓冲, 支持同一条语句里连用两次 db_one()
+     *    (如 visit_create 同时取 price 和 slot_id)。 */
     char sql[8192];
     va_list ap; va_start(ap, fmt);
     vsnprintf(sql, sizeof sql, fmt, ap);
     va_end(ap);
-    static char val[256];
+    static char pool[4][256];
+    static int idx = 0;
+    char *val = pool[idx];
+    idx = (idx + 1) % 4;
+
     MYSQL_RES *res = db_q("%s", sql);
     if (!res) return NULL;
     MYSQL_ROW row = res ? mysql_fetch_row(res) : NULL;
-    snprintf(val, sizeof val, "%s", row && row[0] ? row[0] : "");
+    snprintf(val, 256, "%s", row && row[0] ? row[0] : "");
     mysql_free_result(res);
     return val;
 }
