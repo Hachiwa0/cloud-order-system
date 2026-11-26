@@ -11,7 +11,17 @@ ck() { # ck <名称> <数据> <关键字>
   if echo "$2" | grep -q "$3"; then PASS=$((PASS+1)); echo "PASS $1";
   else FAIL=$((FAIL+1)); echo "FAIL $1 (未找到: $3)"; fi
 }
-qs() { mysql --default-character-set=utf8mb4 -ucloudmart -pCHANGE_ME_DB_PASSWORD -h127.0.0.1 cloudmart -N -e "$1" 2>/dev/null; }
+qs() {
+  # 本地跑查本机库; BASE 是 https 公网地址时经 SSH 查生产库
+  # SQL 走 stdin, 规避 ssh 双层引号嵌套问题
+  if [[ "$BASE" == https* ]]; then
+    printf '%s' "$1" | ssh -o BatchMode=yes "${E2E_HOST:-ubuntu@203.0.113.10}" \
+      "mysql --default-character-set=utf8mb4 -ucloudmart -pCHANGE_ME_DB_PASSWORD cloudmart -N" 2>/dev/null
+  else
+    mysql --default-character-set=utf8mb4 -ucloudmart -pCHANGE_ME_DB_PASSWORD -h127.0.0.1 cloudmart -N -e "$1" 2>/dev/null
+  fi
+}
+http_code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
 echo "== 1. 公开页面 =="
 HOME_HTML=$(curl -s "$BASE/")
@@ -27,7 +37,7 @@ REG=$(curl -s -c "$TD/cust.jar" -X POST "$BASE/reg" \
 NEW_ID=$(qs "SELECT customer_id FROM customer WHERE id_card='$IDCARD'")
 ck "顾客已建档" "$NEW_ID" "[0-9]"
 ck "注册后自动登录" "$(qs "SELECT COUNT(*) FROM session WHERE ref_id=$NEW_ID AND role='customer'")" "^1$"
-ck "老账号密码登录" "$(curl -s -i -X POST "$BASE/login" -d 'as=customer&account=110101199001011234&password=123456' | head -1)" "303"
+ck "老账号密码登录" "$(http_code -X POST "$BASE/login" -d 'as=customer&account=110101199001011234&password=123456')" "303"
 MY=$(curl -s -b "$TD/cust.jar" "$BASE/my")
 ck "我的订单页" "$MY" "我的预订"
 
@@ -88,9 +98,9 @@ CUS=$(curl -s -b "$TD/admin.jar" "$BASE/ad_customer?kw=张三")
 ck "顾客详情查询" "$CUS" "张三"
 
 echo "== 8. 权限边界 =="
-ck "未登录访问后台被跳转" "$(curl -s -i "$BASE/admin" | head -1)" "303"
-ck "顾客访问后台被跳转" "$(curl -s -i -b "$TD/cust.jar" "$BASE/admin" | head -1)" "303"
-ck "店员访问管理接口被跳转" "$(curl -s -i -b "$TD/clerk.jar" "$BASE/ad_staff" | head -1)" "303"
+ck "未登录访问后台被跳转" "$(http_code "$BASE/admin")" "303"
+ck "顾客访问后台被跳转" "$(http_code -b "$TD/cust.jar" "$BASE/admin")" "303"
+ck "店员访问管理接口被跳转" "$(http_code -b "$TD/clerk.jar" "$BASE/ad_staff")" "303"
 
 echo "== 9. 取消预订释放预留 =="
 curl -s -b "$TD/cust.jar" -X POST "$BASE/reserve" \
@@ -127,9 +137,9 @@ if echo "$SQLI" | grep -q "顾客详细信息" && ! echo "$SQLI" | grep -q ">张
 else
   FAIL=$((FAIL+1)); echo "FAIL SQL 注入疑似生效"
 fi
-HDRS=$(curl -s -I "$BASE/login")
-ck "安全响应头 X-Frame-Options" "$HDRS" "X-Frame-Options: DENY"
-ck "安全响应头 nosniff" "$HDRS" "X-Content-Type-Options: nosniff"
+HDRS=$(curl -s -D - -o /dev/null "$BASE/login")
+ck "安全响应头 X-Frame-Options" "$(echo "$HDRS" | grep -i x-frame)" "DENY"
+ck "安全响应头 nosniff" "$(echo "$HDRS" | grep -i nosniff)" "nosniff"
 
 echo
 echo "结果: PASS=$PASS FAIL=$FAIL  (临时目录 $TD)"

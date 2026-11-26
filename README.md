@@ -111,6 +111,9 @@ location /system/ {
 ```
 
 服务管理：`sudo systemctl restart inventory`；日志：`journalctl -u inventory -f`。
+数据库每日 03:30 自动备份到 `~/backups/`（保留 7 份，`deploy/backup.timer`）。
+对生产环境跑完整测试：`bash test/e2e.sh https://inventory.example.com/system`（37 项，
+结果查库走 SSH）。
 
 ## 5. 定时任务（task.c，30 秒一轮）
 

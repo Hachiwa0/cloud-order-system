@@ -1,0 +1,7 @@
+[Unit]
+Description=CloudMart database backup
+
+[Service]
+Type=oneshot
+User=ubuntu
+ExecStart=/opt/inventory-system/deploy/backup.sh
