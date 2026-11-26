@@ -168,14 +168,20 @@ static void resp_raw(int fd, int code, const char *ctype,
                      const char *extra_hdr, const char *body, size_t blen)
 {
     const char *brief = code == 200 ? "OK" : code == 303 ? "See Other" : "Error";
-    char hdr[512];
+    /* HTML 响应附带基础安全头; 静态资源走缓存 */
+    const char *security = strncmp(ctype, "text/html", 9) == 0
+        ? "X-Frame-Options: DENY\r\n"
+          "X-Content-Type-Options: nosniff\r\n"
+          "Cache-Control: no-store\r\n"
+        : "";
+    char hdr[640];
     int hn = snprintf(hdr, sizeof hdr,
         "HTTP/1.1 %d %s\r\n"
         "Content-Type: %s; charset=utf-8\r\n"
         "Content-Length: %zu\r\n"
-        "%s"
+        "%s%s"
         "Connection: close\r\n\r\n",
-        code, brief, ctype, blen, extra_hdr ? extra_hdr : "");
+        code, brief, ctype, blen, security, extra_hdr ? extra_hdr : "");
     send_all(fd, hdr, (size_t)hn);
     if (body && blen) send_all(fd, body, blen);
 }

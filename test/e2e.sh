@@ -114,6 +114,23 @@ AFTER_RES=$(qs "SELECT COALESCE(SUM(reserved),0) FROM stock")
 ck "对账不改变总量($BEFORE_RES->$AFTER_RES)" "$AFTER_RES" "^$BEFORE_RES$"
 ck "对账已记入任务日志" "$(qs "SELECT COUNT(*) FROM task_log WHERE task='repair_stock'")" "[1-9]"
 
+echo "== 12. 安全用例(转义/注入/响应头) =="
+XSS=$(curl -s -b "$TD/admin.jar" "$BASE/ad_customer?kw=%3Cscript%3Ealert(1)%3C%2Fscript%3E")
+if echo "$XSS" | grep -q "&lt;script&gt;" && ! echo "$XSS" | grep -q "<script>alert"; then
+  PASS=$((PASS+1)); echo "PASS XSS 转义"
+else
+  FAIL=$((FAIL+1)); echo "FAIL XSS 未转义"
+fi
+SQLI=$(curl -s -b "$TD/admin.jar" "$BASE/ad_customer?kw=%27%20OR%20%271%27%3D%271")
+if echo "$SQLI" | grep -q "顾客详细信息" && ! echo "$SQLI" | grep -q ">张三<"; then
+  PASS=$((PASS+1)); echo "PASS SQL 注入无效(引号被转义, 查不到数据)"
+else
+  FAIL=$((FAIL+1)); echo "FAIL SQL 注入疑似生效"
+fi
+HDRS=$(curl -s -I "$BASE/login")
+ck "安全响应头 X-Frame-Options" "$HDRS" "X-Frame-Options: DENY"
+ck "安全响应头 nosniff" "$HDRS" "X-Content-Type-Options: nosniff"
+
 echo
 echo "结果: PASS=$PASS FAIL=$FAIL  (临时目录 $TD)"
 rm -rf "$TD"
