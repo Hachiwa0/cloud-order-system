@@ -13,7 +13,12 @@
 /* ------------------------------------------------ 路由表 ------------------ */
 typedef struct { const char *path; const char *need; RouteFn fn; } Route;
 
+/* robots.txt: 公网部署不希望被搜索引擎抓后台路径 */
+static void pg_robots(int fd, Req *r, Session *s);
+
 static Route routes[] = {
+    /* 公共 */
+    {"/robots.txt", "", pg_robots},
     /* 顾客端 */
     {"/",         "",        pg_home},
     {"/reg",      "",        pg_reg},
@@ -98,6 +103,13 @@ static void dispatch(int fd, const Req *r)
                 "<a class=btn href=\"%s/\">回首页</a></div>", h(r->path), B);
     page(fd, r, &s, "404", b.p);
     sb_free(&b);
+}
+
+/* robots.txt: 公网部署不希望被搜索引擎抓后台路径 */
+static void pg_robots(int fd, Req *r, Session *s)
+{
+    (void)r; (void)s;
+    resp_text(fd, "User-agent: *\nDisallow: /\n");
 }
 
 /* ------------------------------------------------ 配置加载 ---------------- */

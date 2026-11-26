@@ -176,6 +176,17 @@ ck "过期预订被定时任务置为已过期" \
 RES_A=$(qs "SELECT reserved FROM stock WHERE product_id=2 AND slot_id=1")
 ck "过期释放预留($RES_B->$RES_A)" "$RES_A" "$((RES_B-2))"
 
+echo "== 15. 并发双结算一致性(防重复收款) =="
+curl -s --max-time 20 -b "$TD/cust.jar" -X POST "$BASE/arrive" -d "product_id=5&qty=1" >/dev/null
+VID4=$(qs "SELECT visit_id FROM visit WHERE customer_id=$NEW_ID AND status='进行中' LIMIT 1")
+ck "双结算用例提货单就绪" "$VID4" "[0-9]"
+curl -s --max-time 20 -b "$TD/clerk.jar" -X POST "$BASE/cl_settle" -d "vid=$VID4&method=现金" >/dev/null &
+curl -s --max-time 20 -b "$TD/clerk.jar" -X POST "$BASE/cl_settle" -d "vid=$VID4&method=现金" >/dev/null &
+wait
+PAY_N=$(qs "SELECT COUNT(*) FROM payment WHERE visit_id=$VID4")
+ck "并发双结算只产生一笔收款" "$PAY_N" "^1$"
+ck "提货单恰好结算一次" "$(qs "SELECT status FROM visit WHERE visit_id=$VID4")" "已结算"
+
 echo
 echo "结果: PASS=$PASS FAIL=$FAIL  (临时目录 $TD)"
 rm -rf "$TD"

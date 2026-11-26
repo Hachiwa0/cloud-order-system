@@ -31,6 +31,7 @@ void http_serve(int port, void (*handler)(int fd, const Req *r));
 
 /* 响应工具 */
 void resp_html(int fd, const char *body);                            /* 200 text/html */
+void resp_text(int fd, const char *body);                            /* 200 text/plain */
 void resp_err (int fd, int code, const char *brief, const char *body);
 void redirect (int fd, const char *loc, const char *cookie_line);    /* 303, cookie 可为 NULL */
 void serve_static(int fd, const char *fs_path, const char *url_ext); /* 静态文件 */

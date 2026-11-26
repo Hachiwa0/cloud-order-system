@@ -187,6 +187,7 @@ static void resp_raw(int fd, int code, const char *ctype,
 }
 
 void resp_html(int fd, const char *body) { resp_raw(fd, 200, "text/html", NULL, body, strlen(body)); }
+void resp_text(int fd, const char *body) { resp_raw(fd, 200, "text/plain", NULL, body, strlen(body)); }
 
 void resp_err(int fd, int code, const char *brief, const char *body)
 {
