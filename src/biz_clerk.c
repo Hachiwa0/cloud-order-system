@@ -33,9 +33,9 @@ static void settle_visit(int fd, Session *s, long vid, const char *method)
         goto_msg(fd, "/clerk", "提货单不存在或已结算");
         return;
     }
-    int cust = atoi(row[0]), pid = atoi(row[1]), slt = atoi(row[2]);
-    int qty = atoi(row[3]);
+    int cust = atoi(row[0]), pid = atoi(row[1]), qty = atoi(row[3]);
     double price = atof(row[4]);
+    int slt = row[2] ? atoi(row[2]) : 0;    /* slot_id 理论可空, 防御性守卫 */
     mysql_free_result(res);
 
     /* 库存: 实扣数量并释放预留 */
