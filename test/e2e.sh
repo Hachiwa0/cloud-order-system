@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# e2e.sh —— 端到端冒烟测试: 预订 -> 核验 -> 提货 -> 缴费 -> 统计
+# 用法: bash test/e2e.sh [BASE_URL]   (默认 http://127.0.0.1:8088)
+# 断言通过输出 PASS, 失败输出 FAIL 并在结尾汇总退出码。
+set -u
+BASE="${1:-http://127.0.0.1:8088}"
+TD="$(mktemp -d)"
+PASS=0; FAIL=0
+
+ck() { # ck <名称> <数据> <关键字>
+  if echo "$2" | grep -q "$3"; then PASS=$((PASS+1)); echo "PASS $1";
+  else FAIL=$((FAIL+1)); echo "FAIL $1 (未找到: $3)"; fi
+}
+qs() { mysql -ucloudmart -pCHANGE_ME_DB_PASSWORD -h127.0.0.1 cloudmart -N -e "$1" 2>/dev/null; }
+
+echo "== 1. 公开页面 =="
+HOME_HTML=$(curl -s "$BASE/")
+ck "首页可访问" "$HOME_HTML" "云仓优选"
+ck "商品目录有抽纸" "$HOME_HTML" "抽纸"
+
+echo "== 2. 顾客注册/登录/预订 =="
+RAND=$RANDOM
+IDCARD="11010119990101$(printf %04d $((RAND % 10000)))"   # 保证 18 位
+PHONE="139$(printf %08d $((RAND % 100000000)))"
+REG=$(curl -s -c "$TD/cust.jar" -X POST "$BASE/reg" \
+  -d "name=测试用户$RAND&phone=$PHONE&gender=男&id_card=$IDCARD&password=test123")
+NEW_ID=$(qs "SELECT customer_id FROM customer WHERE id_card='$IDCARD'")
+ck "顾客已建档" "$NEW_ID" "[0-9]"
+ck "注册后自动登录" "$(qs "SELECT COUNT(*) FROM session WHERE ref_id=$NEW_ID AND role='customer'")" "^1$"
+ck "老账号密码登录" "$(curl -s -i -X POST "$BASE/login" -d 'as=customer&account=110101199001011234&password=123456' | head -1)" "303"
+MY=$(curl -s -b "$TD/cust.jar" "$BASE/my")
+ck "我的订单页" "$MY" "我的预订"
+
+EXPECT=$(date -d '+2 hour' '+%Y-%m-%dT%H:%M')
+BEFORE_RESERVED=$(qs "SELECT reserved FROM stock WHERE product_id=1 AND slot_id=1")
+curl -s -b "$TD/cust.jar" -X POST "$BASE/reserve" \
+  -d "product_id=1&qty=2&expect_time=$EXPECT" >/dev/null
+AFTER_RESERVED=$(qs "SELECT reserved FROM stock WHERE product_id=1 AND slot_id=1")
+ck "预订锁定预留($BEFORE_RESERVED->$AFTER_RESERVED)" "$AFTER_RESERVED" "$((BEFORE_RESERVED+2))"
+RID=$(qs "SELECT reservation_id FROM reservation WHERE customer_id=$NEW_ID AND status='预订中'")
+ck "预订单已生成" "$RID" "[0-9]"
+
+echo "== 3. 店员核验 -> 提货单 =="
+curl -s -c "$TD/clerk.jar" -X POST "$BASE/login" -d "as=staff&account=2&password=clerk123" >/dev/null
+CLERK=$(curl -s -b "$TD/clerk.jar" "$BASE/clerk")
+ck "店员台可见待核验预订" "$CLERK" "待核验预订"
+SLOT=$(qs "SELECT slot_id FROM stock WHERE product_id=1 AND qty-reserved>=2 ORDER BY qty-reserved DESC LIMIT 1")
+curl -s -b "$TD/clerk.jar" -X POST "$BASE/cl_verify" -d "rid=$RID&slot_id=$SLOT" >/dev/null
+ck "预订转已完成" "$(qs "SELECT status FROM reservation WHERE reservation_id=$RID")" "已完成"
+VID=$(qs "SELECT visit_id FROM visit WHERE from_rid=$RID")
+ck "提货单已生成" "$VID" "[0-9]"
+
+echo "== 4. 结算缴费(现金) =="
+STOCK_BEFORE=$(qs "SELECT qty FROM stock WHERE product_id=1 AND slot_id=$SLOT")
+curl -s -b "$TD/clerk.jar" -X POST "$BASE/cl_settle" -d "vid=$VID&method=现金" >/dev/null
+ck "提货单已结算" "$(qs "SELECT status FROM visit WHERE visit_id=$VID")" "已结算"
+STOCK_AFTER=$(qs "SELECT qty FROM stock WHERE product_id=1 AND slot_id=$SLOT")
+ck "库存实扣($STOCK_BEFORE->$STOCK_AFTER)" "$STOCK_AFTER" "$((STOCK_BEFORE-2))"
+PAY=$(qs "SELECT COUNT(*) FROM payment WHERE visit_id=$VID AND method='现金'")
+ck "收款流水入账" "$PAY" "^1$"
+
+echo "== 5. 会员余额不足拦截(新顾客余额为 0) =="
+curl -s -b "$TD/cust.jar" -X POST "$BASE/arrive" -d "product_id=4&qty=1" >/dev/null
+VID2=$(qs "SELECT visit_id FROM visit WHERE customer_id=$NEW_ID AND status='进行中' LIMIT 1")
+ck "现场登记生成提货单" "$VID2" "[0-9]"
+curl -s -b "$TD/clerk.jar" -X POST "$BASE/cl_settle" -d "vid=$VID2&method=会员余额" >/dev/null
+ck "余额不足被拒(仍是进行中)" "$(qs "SELECT status FROM visit WHERE visit_id=$VID2")" "进行中"
+ck "无多余流水" "$(qs "SELECT COUNT(*) FROM payment WHERE visit_id=$VID2")" "^0$"
+curl -s -b "$TD/clerk.jar" -X POST "$BASE/cl_settle" -d "vid=$VID2&method=现金" >/dev/null
+ck "改现金后结算成功" "$(qs "SELECT status FROM visit WHERE visit_id=$VID2")" "已结算"
+
+echo "== 6. 现场登记(店员代录) =="
+WID="11010119880303$(printf %04d $((RAND % 10000)))"
+curl -s -b "$TD/clerk.jar" -X POST "$BASE/cl_walkin" \
+  -d "name=散客$RAND&phone=137$(printf %08d $((RAND%100000000)))&gender=女&id_card=$WID&product_id=3&qty=1" >/dev/null
+ck "散客已建档" "$(qs "SELECT COUNT(*) FROM customer WHERE name LIKE '散客$RAND'")" "^1$"
+
+echo "== 7. 管理后台 =="
+curl -s -c "$TD/admin.jar" -X POST "$BASE/login" -d "as=staff&account=1&password=admin123" >/dev/null
+AD=$(curl -s -b "$TD/admin.jar" "$BASE/admin")
+ck "后台概览" "$AD" "今日营收"
+ck "低库存预警区块" "$AD" "低库存预警"
+REP=$(curl -s -b "$TD/admin.jar" "$BASE/ad_report?by=zone")
+ck "分区营收报表含食品日用" "$REP" "食品日用"
+REP2=$(curl -s -b "$TD/admin.jar" "$BASE/ad_report?by=staff")
+ck "店员营收报表含刘仓管" "$REP2" "刘仓管"
+CUS=$(curl -s -b "$TD/admin.jar" "$BASE/ad_customer?kw=张三")
+ck "顾客详情查询" "$CUS" "张三"
+
+echo "== 8. 权限边界 =="
+ck "未登录访问后台被跳转" "$(curl -s -i "$BASE/admin" | head -1)" "303"
+ck "顾客访问后台被跳转" "$(curl -s -i -b "$TD/cust.jar" "$BASE/admin" | head -1)" "303"
+ck "店员访问管理接口被跳转" "$(curl -s -i -b "$TD/clerk.jar" "$BASE/ad_staff" | head -1)" "303"
+
+echo "== 9. 取消预订释放预留 =="
+curl -s -b "$TD/cust.jar" -X POST "$BASE/reserve" \
+  -d "product_id=2&qty=3&expect_time=$EXPECT" >/dev/null
+RID2=$(qs "SELECT MAX(reservation_id) FROM reservation WHERE customer_id=$NEW_ID AND status='预订中'")
+RES_B=$(qs "SELECT reserved FROM stock WHERE product_id=2 AND slot_id=1")
+curl -s -b "$TD/cust.jar" -X POST "$BASE/cancel" -d "rid=$RID2" >/dev/null
+RES_A=$(qs "SELECT reserved FROM stock WHERE product_id=2 AND slot_id=1")
+ck "取消释放预留($RES_B->$RES_A)" "$RES_A" "$((RES_B-3))"
+
+echo "== 10. 任务日志与并发预留保护 =="
+ck "后台任务有日志" "$(qs "SELECT COUNT(*) FROM task_log")" "[1-9]"
+ck "预留不超库存" "$(qs "SELECT COUNT(*) FROM stock WHERE reserved > qty")" "^0$"
+
+echo
+echo "结果: PASS=$PASS FAIL=$FAIL  (临时目录 $TD)"
+rm -rf "$TD"
+[ "$FAIL" -eq 0 ]

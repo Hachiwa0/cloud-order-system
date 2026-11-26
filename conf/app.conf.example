@@ -1,0 +1,9 @@
+# 云仓优选 库存管理系统 配置文件
+# 部署在 https://inventory.example.com/system 时: base=/system
+port=8088
+db_host=127.0.0.1
+db_user=cloudmart
+db_pass=CHANGE_ME_DB_PASSWORD
+db_name=cloudmart
+base=
+web_root=web

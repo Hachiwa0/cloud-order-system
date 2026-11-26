@@ -1,0 +1,19 @@
+# systemd 单元 —— 云仓优选库存管理系统
+# 安装: sudo cp deploy/inventory.service /etc/systemd/system/
+#       sudo systemctl daemon-reload && sudo systemctl enable --now inventory
+[Unit]
+Description=CloudMart Inventory System (C + MySQL)
+After=network.target mariadb.service mysql.service
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/inventory-system
+ExecStart=/opt/inventory-system/bin/inventory -c /opt/inventory-system/conf/app.conf
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+# 端口/数据库等在 conf/app.conf 中配置
+
+[Install]
+WantedBy=multi-user.target

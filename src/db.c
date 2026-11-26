@@ -1,0 +1,124 @@
+/* db.c —— MySQL 访问层实现
+ * 设计要点:
+ *  1) fork 出的子进程各自持有一条连接, 互不干扰, 无需加锁;
+ *  2) 连接惰性建立: 第一次 db_* 调用时才连;
+ *  3) esc() 用 8 个轮转缓冲, 方便一条 SQL 里放多个转义值;
+ *  4) 所有 SQL 经 vsnprintf 拼装, 用户输入必须先过 esc()。 */
+#include "common.h"
+#include "db.h"
+
+static MYSQL *g_db = NULL;               /* 本进程唯一的连接 */
+static char   g_errbuf[256] = "";
+
+/* ------------------------------------------------ 连接管理 ---------------- */
+MYSQL *db_open(void)
+{
+    if (g_db) return g_db;
+    g_db = mysql_init(NULL);
+    if (!g_db) { snprintf(g_errbuf, sizeof g_errbuf, "mysql_init 失败"); return NULL; }
+    mysql_options(g_db, MYSQL_SET_CHARSET_NAME, "utf8mb4");
+    if (!mysql_real_connect(g_db, g_cfg.db_host, g_cfg.db_user, g_cfg.db_pass,
+                            g_cfg.db_name, 0, NULL, 0)) {
+        snprintf(g_errbuf, sizeof g_errbuf, "连接数据库失败: %s", mysql_error(g_db));
+        mysql_close(g_db); g_db = NULL;
+        return NULL;
+    }
+    return g_db;
+}
+
+void db_close(void)
+{
+    if (g_db) { mysql_close(g_db); g_db = NULL; }
+}
+
+void db_reset(void) { g_db = NULL; }         /* 仅丢弃指针, 不发任何包 */
+
+const char *db_err(void) { return g_errbuf; }
+
+/* ------------------------------------------------ SQL 拼装与执行 ---------- */
+/* 内部: printf 风格拼 SQL, 返回静态缓冲 */
+static const char *g_last_fmt = NULL;
+static char *vsql(const char *fmt, va_list ap)
+{
+    static char sql[16384];
+    g_last_fmt = fmt;
+    vsnprintf(sql, sizeof sql, fmt, ap);
+    return sql;
+}
+
+static int raw_exec(const char *sql)
+{
+    if (!db_open()) return -1;
+    if (!sql[0]) fprintf(stderr, "[db] 空查询! fmt=[%s]\n", g_last_fmt ? g_last_fmt : "?");
+    if (mysql_query(g_db, sql)) {
+        snprintf(g_errbuf, sizeof g_errbuf, "SQL错误: %s", mysql_error(g_db));
+        fprintf(stderr, "[db] %s | %s\n", g_errbuf, sql);
+        return -1;
+    }
+    return 0;
+}
+
+MYSQL_RES *db_q(const char *fmt, ...)
+{
+    va_list ap; va_start(ap, fmt);
+    char *sql = vsql(fmt, ap); va_end(ap);
+    if (raw_exec(sql) != 0) return NULL;
+    MYSQL_RES *res = mysql_store_result(g_db);
+    if (!res && mysql_field_count(g_db) > 0) {
+        snprintf(g_errbuf, sizeof g_errbuf, "取结果集失败: %s", mysql_error(g_db));
+        return NULL;
+    }
+    return res;
+}
+
+int db_x(const char *fmt, ...)
+{
+    va_list ap; va_start(ap, fmt);
+    char *sql = vsql(fmt, ap); va_end(ap);
+    if (raw_exec(sql) != 0) return -1;
+    return (int)mysql_affected_rows(g_db);
+}
+
+long long db_ins(const char *fmt, ...)
+{
+    va_list ap; va_start(ap, fmt);
+    char *sql = vsql(fmt, ap); va_end(ap);
+    if (raw_exec(sql) != 0) return -1;
+    return (long long)mysql_insert_id(g_db);
+}
+
+char *db_one(const char *fmt, ...)
+{
+    /* 注意: 不能把 vsql 的静态缓冲直接回传给 db_q("%s"),
+     * 静态缓冲会自我覆盖; 这里用栈缓冲中转 */
+    char sql[8192];
+    va_list ap; va_start(ap, fmt);
+    vsnprintf(sql, sizeof sql, fmt, ap);
+    va_end(ap);
+    static char val[256];
+    MYSQL_RES *res = db_q("%s", sql);
+    if (!res) return NULL;
+    MYSQL_ROW row = res ? mysql_fetch_row(res) : NULL;
+    snprintf(val, sizeof val, "%s", row && row[0] ? row[0] : "");
+    mysql_free_result(res);
+    return val;
+}
+
+/* ------------------------------------------------ 事务 -------------------- */
+void db_tx_begin(void)    { raw_exec("START TRANSACTION"); }
+void db_tx_commit(void)   { raw_exec("COMMIT"); }
+void db_tx_rollback(void) { raw_exec("ROLLBACK"); }
+
+/* ------------------------------------------------ 转义 -------------------- */
+char *esc(const char *s)
+{
+    static char pool[8][4097];           /* 输入不超过 2048 字节, 转义后至多翻倍 */
+    static int  idx = 0;
+    if (!s) s = "";
+    char *buf = pool[idx];
+    idx = (idx + 1) % 8;
+    if (!db_open()) { buf[0] = '\0'; return buf; }
+    unsigned long n = mysql_real_escape_string(g_db, buf, s, strlen(s));
+    if (n >= sizeof pool[0]) buf[sizeof pool[0] - 1] = '\0';
+    return buf;
+}

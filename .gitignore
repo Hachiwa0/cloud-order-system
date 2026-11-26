@@ -1,0 +1,8 @@
+build/
+bin/
+conf/app.conf
+apk/out/
+*.o
+*.dex
+*.keystore
+*.log
