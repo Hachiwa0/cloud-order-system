@@ -24,6 +24,10 @@ MYSQL *db_open(void)
     g_db = mysql_init(NULL);
     if (!g_db) { snprintf(g_errbuf, sizeof g_errbuf, "mysql_init 失败"); return NULL; }
     mysql_options(g_db, MYSQL_SET_CHARSET_NAME, "utf8mb4");
+    /* 套接字读写超时: 防止对端异常消失时任务线程永久挂死在 poll/read 上 */
+    unsigned int rd_to = 30, wr_to = 10;
+    mysql_options(g_db, MYSQL_OPT_READ_TIMEOUT, &rd_to);
+    mysql_options(g_db, MYSQL_OPT_WRITE_TIMEOUT, &wr_to);
     if (stale) {
         /* 仅在断线重连路径开启自动重连(正常路径开启会每请求刷弃用警告) */
 #if defined(MARIADB_VERSION_ID)         /* MariaDB: my_bool; MySQL 8: bool */
