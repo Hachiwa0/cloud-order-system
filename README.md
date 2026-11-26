@@ -6,6 +6,9 @@ C 语言核心 + MySQL 的电商库存管理系统（数据库课程大作业，
 
 - 公网部署：https://inventory.example.com/system/（VPS 上 systemd 常驻）
 - 手机端：`apk/out/cloudmart.apk`（WebView 壳，下载地址 https://inventory.example.com/system/cloudmart.apk）
+| 充值入账/余额扣减各成流水（recharge / payment），充值不计营收 |
+|   由报表页销售排行与营收统计分开体现 |
+
 - 数据库设计：ER 图见 [docs/er.png](docs/er.png)（源文件 docs/er.dot，`dot -Tpng` 重新生成）
 - 代码量：约 2700 行 C + 300 行 SQL，模块化、无框架、人工可复现
 
@@ -23,7 +26,7 @@ C 语言核心 + MySQL 的电商库存管理系统（数据库课程大作业，
 | 账单查询(按日期/科室/医生统计) | 营收报表(按日期/分区/店员) + 后台概览卡片 | `/ad_report` |
 | 患者详细信息查询(多条件) | 顾客详情查询(姓名/电话/身份证/库位号) | `/ad_customer` |
 | 员工信息查询与修改 | 员工管理(工号/岗位/分区/职级/状态/排班权限/重置密码) | `/ad_staff` |
-| —(医院无此概念, 库存系统的核心) | 商品/库存/入库管理, 低库存预警 | `/ad_products` |
+| —(医院无此概念, 库存系统的核心) | 商品/库存/入库管理, 低库存预警, 会员充值, 销售排行 | `/ad_products` `/ad_customer` `/ad_report` |
 
 ## 2. 目录结构
 
@@ -72,8 +75,9 @@ make
 # ④ 运行(默认 8088)
 ./bin/inventory
 
-# ⑤ 端到端测试(33 项断言) + 并发超卖攻防(20 路抢购)
+# ⑤ 端到端测试(43 项断言) + 全路由巡检(26 项) + 并发超卖攻防(20 路抢购)
 bash test/e2e.sh
+bash test/pages.sh
 bash test/concurrency.sh
 ```
 
