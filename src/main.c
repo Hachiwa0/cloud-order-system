@@ -148,12 +148,20 @@ static void load_conf(const char *path)
     printf("[cfg] 已加载 %s\n", path);
 }
 
+/* 停机信号: 必须以 0 退出, 否则 systemd 会把服务记为 exit-code 失败
+ * (直接 signal(SIGTERM, exit) 会把信号号 15 当作退出码) */
+static void on_stop(int sig)
+{
+    (void)sig;
+    exit(0);
+}
+
 /* ------------------------------------------------ 入口 -------------------- */
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
-    signal(SIGTERM, exit);
-    signal(SIGINT, exit);
+    signal(SIGTERM, on_stop);
+    signal(SIGINT, on_stop);
 
     /* 默认值 */
     memset(&g_cfg, 0, sizeof g_cfg);
