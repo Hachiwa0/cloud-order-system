@@ -8,7 +8,7 @@
 set -u
 BASE="${1:-http://127.0.0.1:8088}"
 TD="$(mktemp -d)"
-N=20; QTY=5
+N=20; QTY=1          # 每请求1件, 成功数=可用量与请求数的较小值(确定性)
 RAND=$RANDOM
 IDCARD="11010119850101$(printf %04d $((RAND % 10000)))"
 EXPECT=$(date -d '+2 hour' '+%Y-%m-%dT%H:%M')
@@ -43,13 +43,10 @@ OVER=$(qs "SELECT COUNT(*) FROM stock WHERE reserved > qty")
 GAIN=$((AFTER-BEFORE))
 [ "$GAIN" -le "$AVAIL" ] && echo "PASS 断言2: 预留增量 $GAIN <= 可用 $AVAIL" || { echo "FAIL 断言2: 增量 $GAIN > 可用 $AVAIL"; FAIL=1; }
 
-if [ "$OK_N" -ge 1 ] && [ "$OK_N" -lt "$N" ]; then
-  echo "PASS 断言3: 竞争真实发生 ($OK_N/$N 成功, 其余被拒)"
-elif [ "$OK_N" -eq "$N" ] && [ "$GAIN" -le "$AVAIL" ]; then
-  echo "PASS 断言3: 全部成功且未超卖(可用量充足)"
-else
-  echo "FAIL 断言3: 成功 $OK_N/$N"; FAIL=1
-fi
+EXPECT_OK=$(( N < AVAIL ? N : AVAIL ))
+[ "$OK_N" -eq "$EXPECT_OK" ] \
+  && echo "PASS 断言3: 成功数 $OK_N = min(请求数, 可用量) ($EXPECT_OK)" \
+  || { echo "FAIL 断言3: 成功 $OK_N, 期望 $EXPECT_OK"; FAIL=1; }
 
 echo "== 清理测试数据 =="
 # 注意: MariaDB 多表 UPDATE 对同一条目标行只应用一次,
