@@ -12,9 +12,11 @@ rsync -a --delete --exclude 'build/' --exclude 'bin/' --exclude 'conf/app.conf' 
 echo "[2/5] 远端构建..."
 ssh "$HOST" "cd $DIR && make clean >/dev/null && make"
 
-echo "[3/5] 安装 systemd 服务..."
+echo "[3/5] 安装 systemd 服务并重启(加载新二进制)..."
 ssh "$HOST" "sudo cp $DIR/deploy/inventory.service /etc/systemd/system/ && \
-             sudo systemctl daemon-reload && sudo systemctl enable --now inventory"
+             sudo systemctl daemon-reload && sudo systemctl enable inventory && \
+             sudo systemctl restart inventory && \
+             systemctl is-active inventory"
 
 echo "[4/5] 健康检查..."
 sleep 1

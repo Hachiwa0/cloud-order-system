@@ -201,9 +201,12 @@ void resp_err(int fd, int code, const char *brief, const char *body)
 
 void redirect(int fd, const char *loc, const char *cookie_line)
 {
+    /* 标准 Location 头(客户端跳转) + meta refresh 兜底(极端客户端) */
     char extra[512] = "";
+    snprintf(extra, sizeof extra, "Location: %s\r\n", loc);
     if (cookie_line && cookie_line[0])
-        snprintf(extra, sizeof extra, "Set-Cookie: %s\r\n", cookie_line);
+        snprintf(extra + strlen(extra), sizeof extra - strlen(extra),
+                 "Set-Cookie: %s\r\n", cookie_line);
     char body[128];
     snprintf(body, sizeof body, "<meta http-equiv=refresh content=\"0;url=%s\">", loc);
     resp_raw(fd, 303, "text/html", extra, body, strlen(body));

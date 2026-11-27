@@ -34,9 +34,20 @@ PHONE="135$(printf %08d $((RAND % 100000000)))"          # 测试顾客手机号
 PHONE="139$(printf %08d $((RAND % 100000000)))"
 REG=$(curl -s --max-time 20 -c "$TD/cust.jar" -X POST "$BASE/reg" \
   -d "name=测试用户$RAND&phone=$PHONE&gender=男&password=test123")
+PHONE2="137$(printf %08d $((RAND % 100000000)))"          # 第二个号测注册成功跳转
+REG_LOC=$(curl -s -o /dev/null -w '%{redirect_url}' --max-time 20 \
+  -X POST "$BASE/reg" -d "name=测试用户B$RAND&phone=$PHONE2&gender=男&password=test123")
+ck "注册成功跳商城首页" "$REG_LOC" "/\?msg="
 NEW_ID=$(qs "SELECT customer_id FROM customer WHERE phone='$PHONE'")
 ck "顾客已建档" "$NEW_ID" "[0-9]"
 ck "注册后自动登录" "$(qs "SELECT COUNT(*) FROM session WHERE ref_id=$NEW_ID AND role='customer'")" "^1$"
+BADPHONE=$(curl -s -o /dev/null -w '%{redirect_url}' --max-time 20 -X POST "$BASE/reg" \
+  -d "name=坏号&phone=abcdefghijk&gender=男&password=test123")
+ck "字母号被拒(须11位数字)" "$BADPHONE" "msg="
+SHORTPHONE=$(curl -s -o /dev/null -w '%{redirect_url}' --max-time 20 -X POST "$BASE/reg" \
+  -d "name=短号&phone=1380000&gender=男&password=test123")
+ck "短号被拒(须11位)" "$SHORTPHONE" "msg="
+ck "拒绝号未建档" "$(qs "SELECT COUNT(*) FROM customer WHERE name IN ('坏号','短号')")" "^0$"
 ck "老账号密码登录" "$(http_code -X POST "$BASE/login" -d 'as=customer&account=13800000001&password=123456')" "303"
 MY=$(curl -s --max-time 20 -b "$TD/cust.jar" "$BASE/my")
 ck "我的订单页" "$MY" "我的预订"
@@ -80,8 +91,9 @@ curl -s --max-time 20 -b "$TD/clerk.jar" -X POST "$BASE/cl_settle" -d "vid=$VID2
 ck "改现金后结算成功" "$(qs "SELECT status FROM visit WHERE visit_id=$VID2")" "已结算"
 
 echo "== 6. 现场登记(店员代录) =="
-curl -s --max-time 20 -b "$TD/clerk.jar" -X POST "$BASE/cl_walkin" \
-  -d "name=散客$RAND&phone=137$(printf %08d $((RAND%100000000)))&gender=女&product_id=3&qty=1" >/dev/null
+WALKIN_LOC=$(curl -s -o /dev/null -w '%{redirect_url}' --max-time 20 -b "$TD/clerk.jar" -X POST "$BASE/cl_walkin" \
+  -d "name=散客$RAND&phone=136$(printf %08d $((RAND%100000000)))&gender=女&product_id=3&qty=1")
+echo "  [debug] walkin 重定向: $WALKIN_LOC"
 ck "散客已建档" "$(qs "SELECT COUNT(*) FROM customer WHERE name LIKE '散客$RAND'")" "^1$"
 
 echo "== 7. 管理后台 =="

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include <ctype.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -29,5 +30,7 @@ double fnum_or(const char *s, double def);
 
 /* 当前时间 "YYYY-MM-DD HH:MM:SS" */
 void fmt_now(char *buf, size_t n);
+
+int phone_ok(const char *s);
 
 #endif

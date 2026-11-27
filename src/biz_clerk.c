@@ -152,7 +152,9 @@ void cl_home(int fd, Req *r, Session *s)
         "<div class=\"card narrow\"><h2>③ 顾客现场登记(未预订)</h2>"
         "<form method=post action=\"%s/cl_walkin\">"
         "<p><label>姓名</label><input name=name required>"
-        "<label>手机号</label><input name=phone maxlength=11 required></p>"
+        "<label>手机号</label><input name=phone type=tel inputmode=numeric "
+        "maxlength=11 pattern=\"1[0-9]{10}\" title=\"请输入11位数字手机号,以1开头\" "
+        "placeholder=\"11位手机号,以1开头\" required></p>"
         "<p><label>性别</label><select name=gender><option>男</option>"
         "<option>女</option><option>其他</option></select></p>"
         "<p><label>商品</label><select name=product_id>", B);
@@ -232,9 +234,9 @@ void cl_walkin(int fd, Req *r, Session *s)
     const char *gender = fp(r, "gender");
     long product_id = num_or(fp(r, "product_id"), 0);
     long qty = num_or(fp(r, "qty"), 0);
-    if (!name[0] || strlen(phone) != 11 || product_id <= 0 ||
+    if (!name[0] || !phone_ok(phone) || product_id <= 0 ||
         qty < 1 || qty > 999) {
-        goto_msg(fd, "/clerk", "信息不完整(手机号11位)");
+        goto_msg(fd, "/clerk", "信息不完整(手机号须11位数字且以1开头)");
         return;
     }
     long long cid = customer_upsert(name, phone, gender);

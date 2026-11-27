@@ -147,10 +147,10 @@ void pg_reg(int fd, Req *r, Session *s)
         const char *phone = fp(r, "phone");
         const char *gender= fp(r, "gender");
         const char *pwd   = fp(r, "password");
-        if (!name[0] || strlen(phone) != 11 || strlen(pwd) < 6) {
+        if (!name[0] || !phone_ok(phone) || strlen(pwd) < 6) {
             char loc[160];
             snprintf(loc, sizeof loc, "%s/reg?msg=%s", B,
-                     urlenc("请完整填写(手机号11位,密码至少6位)"));
+                     urlenc("请完整填写(手机号须11位数字且以1开头,密码至少6位)"));
             redirect(fd, loc, NULL);
             return;
         }
@@ -160,7 +160,10 @@ void pg_reg(int fd, Req *r, Session *s)
                      "VALUES ('%s','%s','%s',%s)",
                      esc(name), esc(phone), esc(gender), pwd_sql(pwd));
         if (cid > 0) {
-            sess_login(fd, "customer", (int)cid, name, "/my");
+            char loc[128];
+            snprintf(loc, sizeof loc, "%s/?msg=%s", B,
+                     urlenc("注册成功,欢迎光临,可先挑选商品预订"));
+            sess_login(fd, "customer", (int)cid, name, loc);
             return;
         }
         goto_msg(fd, "/reg", dup && dup[0] ? "该手机号已注册,请直接登录" : "注册失败,请重试");
@@ -171,7 +174,9 @@ void pg_reg(int fd, Req *r, Session *s)
     sb_addf(&b,
         "<div class=\"card narrow\"><h2>顾客注册</h2>"
         "<form method=post><p><label>姓名</label><input name=name required></p>"
-        "<p><label>手机号</label><input name=phone maxlength=11 required></p>"
+        "<p><label>手机号</label><input name=phone type=tel inputmode=numeric "
+        "maxlength=11 pattern=\"1[0-9]{10}\" title=\"请输入11位数字手机号,以1开头\" "
+        "placeholder=\"11位手机号,以1开头\" required></p>"
         "<p><label>性别</label><select name=gender><option>男</option>"
         "<option>女</option><option>其他</option></select></p>"
         "<p><label>密码</label><input name=password type=password required></p>"
@@ -212,7 +217,9 @@ void pg_login(int fd, Req *r, Session *s)
             esc(acc), pwd_sql(pwd));
         MYSQL_ROW row = res ? mysql_fetch_row(res) : NULL;
         if (row) {
-            sess_login(fd, "customer", atoi(row[0]), row[1], "/my");
+            char loc[128];
+            snprintf(loc, sizeof loc, "%s/?msg=%s", B, urlenc("登录成功,欢迎回来"));
+            sess_login(fd, "customer", atoi(row[0]), row[1], loc);
             mysql_free_result(res);
             return;
         }
@@ -228,7 +235,8 @@ void pg_login(int fd, Req *r, Session *s)
         "<p><label>身份</label>"
         "<label><input type=radio name=as value=customer checked>顾客</label> "
         "<label><input type=radio name=as value=staff>员工(工号)</label></p>"
-        "<p><label>账号</label><input name=account required placeholder=顾客填手机号></p>"
+        "<p><label>账号</label><input name=account type=tel inputmode=numeric "
+        "maxlength=11 placeholder=顾客填11位手机号 required></p>"
         "<p><label>密码</label><input name=password type=password required></p>"
         "<button>登录</button> <a href=\"%s/reg\">没有账号去注册</a></form>"
         "<p class=muted>初始账号:顾客手机号 13800000001/123456;"
