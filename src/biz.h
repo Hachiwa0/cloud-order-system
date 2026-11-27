@@ -13,7 +13,7 @@ void pg_home   (int fd, Req *r, Session *s);   /* 商品目录 + 在线预订 */
 void pg_reg    (int fd, Req *r, Session *s);   /* 顾客注册 */
 void pg_login  (int fd, Req *r, Session *s);   /* 顾客/员工登录 */
 void pg_logout (int fd, Req *r, Session *s);
-void pg_reserve(int fd, Req *r, Session *s);   /* 提交预订(预约挂号对应物) */
+void pg_reserve(int fd, Req *r, Session *s);   /* 提交预订 */
 void pg_my     (int fd, Req *r, Session *s);   /* 我的预订与提货单 */
 void pg_cancel (int fd, Req *r, Session *s);   /* 取消预订并释放预留 */
 void pg_arrive (int fd, Req *r, Session *s);   /* 到店登记(现场提货) */
@@ -47,7 +47,7 @@ int  stock_reserve(int stock_id, int qty);       /* 预留 +qty, 成功 1 失败
 int  stock_release(int stock_id, int qty);       /* 释放预留, 成功 1 失败 0 */
 int  stock_id_of  (int product_id, int slot_id); /* (商品,库位) -> stock_id */
 long long customer_upsert(const char *name, const char *phone,
-                          const char *gender, const char *id_card);
+                          const char *gender);
 /* 创建提货单(自动选位+预留+价格快照), 返回 visit_id 或 -1 */
 long long visit_create(int customer_id, int product_id, int qty, int from_rid,
                        int staff_id, char *err, size_t errn);

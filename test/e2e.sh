@@ -30,14 +30,14 @@ ck "商品目录有抽纸" "$HOME_HTML" "抽纸"
 
 echo "== 2. 顾客注册/登录/预订 =="
 RAND=$RANDOM
-IDCARD="11010119990101$(printf %04d $((RAND % 10000)))"   # 保证 18 位
+PHONE="135$(printf %08d $((RAND % 100000000)))"          # 测试顾客手机号
 PHONE="139$(printf %08d $((RAND % 100000000)))"
 REG=$(curl -s --max-time 20 -c "$TD/cust.jar" -X POST "$BASE/reg" \
-  -d "name=测试用户$RAND&phone=$PHONE&gender=男&id_card=$IDCARD&password=test123")
-NEW_ID=$(qs "SELECT customer_id FROM customer WHERE id_card='$IDCARD'")
+  -d "name=测试用户$RAND&phone=$PHONE&gender=男&password=test123")
+NEW_ID=$(qs "SELECT customer_id FROM customer WHERE phone='$PHONE'")
 ck "顾客已建档" "$NEW_ID" "[0-9]"
 ck "注册后自动登录" "$(qs "SELECT COUNT(*) FROM session WHERE ref_id=$NEW_ID AND role='customer'")" "^1$"
-ck "老账号密码登录" "$(http_code -X POST "$BASE/login" -d 'as=customer&account=110101199001011234&password=123456')" "303"
+ck "老账号密码登录" "$(http_code -X POST "$BASE/login" -d 'as=customer&account=13800000001&password=123456')" "303"
 MY=$(curl -s --max-time 20 -b "$TD/cust.jar" "$BASE/my")
 ck "我的订单页" "$MY" "我的预订"
 
@@ -80,9 +80,8 @@ curl -s --max-time 20 -b "$TD/clerk.jar" -X POST "$BASE/cl_settle" -d "vid=$VID2
 ck "改现金后结算成功" "$(qs "SELECT status FROM visit WHERE visit_id=$VID2")" "已结算"
 
 echo "== 6. 现场登记(店员代录) =="
-WID="11010119880303$(printf %04d $((RAND % 10000)))"
 curl -s --max-time 20 -b "$TD/clerk.jar" -X POST "$BASE/cl_walkin" \
-  -d "name=散客$RAND&phone=137$(printf %08d $((RAND%100000000)))&gender=女&id_card=$WID&product_id=3&qty=1" >/dev/null
+  -d "name=散客$RAND&phone=137$(printf %08d $((RAND%100000000)))&gender=女&product_id=3&qty=1" >/dev/null
 ck "散客已建档" "$(qs "SELECT COUNT(*) FROM customer WHERE name LIKE '散客$RAND'")" "^1$"
 
 echo "== 7. 管理后台 =="

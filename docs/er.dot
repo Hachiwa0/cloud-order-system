@@ -9,7 +9,7 @@ graph ER {
     zone      [label=<<b>分区 zone</b><br/>zone_id PK<br/>name UK · location>, fillcolor="#e6f7f1"];
     product   [label=<<b>商品 product</b><br/>product_id PK<br/>zone_id FK<br/>name · spec · price<br/>warn_qty>, fillcolor="#ffffff"];
     slot      [label=<<b>库位 slot</b><br/>slot_id PK<br/>zone_id FK<br/>code UK · open/close<br/>active>, fillcolor="#ffffff"];
-    customer  [label=<<b>顾客 customer</b><br/>customer_id PK<br/>name · phone · gender<br/>id_card UK · balance>, fillcolor="#e6f7f1"];
+    customer  [label=<<b>顾客 customer</b><br/>customer_id PK<br/>name · phone UK<br/>gender · balance>, fillcolor="#e6f7f1"];
     staff     [label=<<b>员工 staff</b><br/>staff_id PK<br/>role · title · phone<br/>work_status · schedule_perm<br/>zone_id FK>, fillcolor="#ffffff"];
     stock     [label=<<b>库存 stock</b><br/>stock_id PK<br/>product_id FK · slot_id FK<br/>qty · reserved<br/><i>UNIQUE(商品,库位)</i>>, fillcolor="#fff7e6"];
     stock_in  [label=<<b>入库单 stock_in</b><br/>in_id PK<br/>product_id FK · slot_id FK<br/>staff_id FK · qty>, fillcolor="#ffffff"];

@@ -1,7 +1,6 @@
 /* biz_admin.c —— 管理后台
- * 对应参考系统管理员职责: 诊室/医生排班 -> 库位/员工排班,
- * 账单查询 -> 营收统计, 患者查询 -> 顾客查询, 员工信息增改 -> 员工管理,
- * 外加库存管理(商品/入库/低库存预警)。 */
+ * 职责: 商品/库存/入库、分区/库位、员工/排班管理,
+ * 营收统计报表、顾客查询、会员充值、库存对账、任务日志审计。 */
 #include "common.h"
 #include "biz.h"
 #include "render.h"
@@ -660,32 +659,31 @@ void ad_customer(int fd, Req *r, Session *s)
     subnav(&b);
     sb_addf(&b, "<div class=card><h2>顾客详细信息</h2>"
         "<form method=get class=row>"
-        "<input name=kw placeholder=\"姓名/电话/身份证/库位号\" value=\"%s\">"
+        "<input name=kw placeholder=\"姓名/电话/库位号\" value=\"%s\">"
         "<button>查询</button>", h(kw));
     sb_addf(&b, "</form>");
     if (kw[0]) {
-        /* 库位号匹配当前进行中/已结算提货单的顾客, 其余按姓名/电话/身份证 */
+        /* 库位号匹配当前进行中/已结算提货单的顾客, 其余按姓名/电话 */
         sb_addf(&b, "<table><tr><th>ID</th><th>姓名</th><th>性别</th><th>电话</th>"
-                    "<th>身份证</th><th>余额</th><th>注册时间</th><th>消费次数</th><th>累计消费</th></tr>");
+                    "<th>余额</th><th>注册时间</th><th>消费次数</th><th>累计消费</th></tr>");
         MYSQL_RES *res = db_q(
-            "SELECT c.customer_id, c.name, c.gender, c.phone, c.id_card, c.balance, "
+            "SELECT c.customer_id, c.name, c.gender, c.phone, c.balance, "
             "       c.created_at, "
             "       (SELECT COUNT(*) FROM payment y JOIN visit w ON w.visit_id=y.visit_id "
             "        WHERE w.customer_id=c.customer_id), "
             "       (SELECT IFNULL(SUM(y.amount),0) FROM payment y JOIN visit w "
             "        ON w.visit_id=y.visit_id WHERE w.customer_id=c.customer_id) "
             "FROM customer c WHERE c.name LIKE '%%%s%%' OR c.phone LIKE '%%%s%%' "
-            "OR c.id_card LIKE '%%%s%%' "
             "OR c.customer_id IN (SELECT w.customer_id FROM visit w "
             "  JOIN slot k ON k.slot_id=w.slot_id WHERE k.code LIKE '%%%s%%') "
             "ORDER BY c.customer_id LIMIT 50",
-            esc(kw), esc(kw), esc(kw), esc(kw));
+            esc(kw), esc(kw), esc(kw));
         if (res) {
             for (MYSQL_ROW row = mysql_fetch_row(res); row; row = mysql_fetch_row(res))
-                sb_addf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
+                sb_addf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
                             "<td>%.2f</td><td>%s</td><td>%s</td><td>%.2f</td></tr>",
-                        row[0], h(row[1]), row[2], h(row[3]), h(row[4]),
-                        atof(row[5]), row[6], row[7], atof(row[8]));
+                        row[0], h(row[1]), row[2], h(row[3]),
+                        atof(row[4]), row[5], row[6], atof(row[7]));
             mysql_free_result(res);
         }
         sb_addf(&b, "</table>");

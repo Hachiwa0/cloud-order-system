@@ -1,5 +1,5 @@
 /* biz_customer.c —— 顾客端页面
- * 流程对应参考系统: 网上预约=在线预订, 到院登记=到店登记, 缴费结算由前台完成 */
+ * 流程: 在线预订锁库存 -> 到店提货登记 -> 前台结算 */
 #include "common.h"
 #include "biz.h"
 #include "render.h"
@@ -78,8 +78,7 @@ void pg_home(int fd, Req *r, Session *s)
     SB b; sb_init(&b);
     sb_addf(&b,
         "<div class=card><h2>在线预订</h2>"
-        "<p>先预订锁库存,到店核验后取货,前台结算离店 —— 与门诊"
-        "\"预约→登记→就诊→缴费\"流程一一对应。</p>"
+        "<p>先预订锁库存,到店核验后取货,前台结算离店。</p>"
         "<form method=get class=row>"
         "<input name=kw placeholder=搜索商品 value=\"%s\">"
         "<select name=zone><option value=0>全部分区</option>", h(kw));
@@ -147,25 +146,24 @@ void pg_reg(int fd, Req *r, Session *s)
         const char *name  = fp(r, "name");
         const char *phone = fp(r, "phone");
         const char *gender= fp(r, "gender");
-        const char *idc   = fp(r, "id_card");
         const char *pwd   = fp(r, "password");
-        if (!name[0] || !phone[0] || !idc[0] || strlen(pwd) < 6 || strlen(idc) != 18) {
+        if (!name[0] || strlen(phone) != 11 || strlen(pwd) < 6) {
             char loc[160];
             snprintf(loc, sizeof loc, "%s/reg?msg=%s", B,
-                     urlenc("请完整填写(身份证18位,密码至少6位)"));
+                     urlenc("请完整填写(手机号11位,密码至少6位)"));
             redirect(fd, loc, NULL);
             return;
         }
-        char *dup = db_one("SELECT customer_id FROM customer WHERE id_card='%s'", esc(idc));
+        char *dup = db_one("SELECT customer_id FROM customer WHERE phone='%s'", esc(phone));
         long long cid = (dup && dup[0]) ? 0
-            : db_ins("INSERT INTO customer (name, phone, gender, id_card, pwd_hash) "
-                     "VALUES ('%s','%s','%s','%s',%s)",
-                     esc(name), esc(phone), esc(gender), esc(idc), pwd_sql(pwd));
+            : db_ins("INSERT INTO customer (name, phone, gender, pwd_hash) "
+                     "VALUES ('%s','%s','%s',%s)",
+                     esc(name), esc(phone), esc(gender), pwd_sql(pwd));
         if (cid > 0) {
             sess_login(fd, "customer", (int)cid, name, "/my");
             return;
         }
-        goto_msg(fd, "/reg", dup && dup[0] ? "该身份证已注册,请直接登录" : "注册失败,请重试");
+        goto_msg(fd, "/reg", dup && dup[0] ? "该手机号已注册,请直接登录" : "注册失败,请重试");
         return;
     }
 
@@ -173,10 +171,9 @@ void pg_reg(int fd, Req *r, Session *s)
     sb_addf(&b,
         "<div class=\"card narrow\"><h2>顾客注册</h2>"
         "<form method=post><p><label>姓名</label><input name=name required></p>"
-        "<p><label>手机号</label><input name=phone required></p>"
+        "<p><label>手机号</label><input name=phone maxlength=11 required></p>"
         "<p><label>性别</label><select name=gender><option>男</option>"
         "<option>女</option><option>其他</option></select></p>"
-        "<p><label>身份证号</label><input name=id_card maxlength=18 required></p>"
         "<p><label>密码</label><input name=password type=password required></p>"
         "<button>注册并登录</button> <a href=\"%s/login\">已有账号去登录</a></form></div>", B);
     page(fd, r, s, "注册", b.p);
@@ -211,8 +208,8 @@ void pg_login(int fd, Req *r, Session *s)
 
         MYSQL_RES *res = db_q(
             "SELECT customer_id, name FROM customer "
-            "WHERE (id_card='%s' OR phone='%s') AND pwd_hash=%s",
-            esc(acc), esc(acc), pwd_sql(pwd));
+            "WHERE phone='%s' AND pwd_hash=%s",
+            esc(acc), pwd_sql(pwd));
         MYSQL_ROW row = res ? mysql_fetch_row(res) : NULL;
         if (row) {
             sess_login(fd, "customer", atoi(row[0]), row[1], "/my");
@@ -231,10 +228,10 @@ void pg_login(int fd, Req *r, Session *s)
         "<p><label>身份</label>"
         "<label><input type=radio name=as value=customer checked>顾客</label> "
         "<label><input type=radio name=as value=staff>员工(工号)</label></p>"
-        "<p><label>账号</label><input name=account required></p>"
+        "<p><label>账号</label><input name=account required placeholder=顾客填手机号></p>"
         "<p><label>密码</label><input name=password type=password required></p>"
         "<button>登录</button> <a href=\"%s/reg\">没有账号去注册</a></form>"
-        "<p class=muted>演示账号:顾客 110101199001011234/123456;"
+        "<p class=muted>初始账号:顾客手机号 13800000001/123456;"
         "店员 工号2/clerk123;管理员 工号1/admin123</p></div>", B);
     page(fd, r, s, "登录", b.p);
     sb_free(&b);

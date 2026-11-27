@@ -1,6 +1,5 @@
 /* biz_clerk.c —— 前台店员台
- * 对应参考系统前台五大职责: 登记就诊、核验预约转就诊、缴费结算、
- * 收费报表收款、查看顾客简略信息。 */
+ * 职责: 核验预订转提货单、结算收款、现场代录登记、顾客简略信息速查。 */
 #include "common.h"
 #include "biz.h"
 #include "render.h"
@@ -153,10 +152,9 @@ void cl_home(int fd, Req *r, Session *s)
         "<div class=\"card narrow\"><h2>③ 顾客现场登记(未预订)</h2>"
         "<form method=post action=\"%s/cl_walkin\">"
         "<p><label>姓名</label><input name=name required>"
-        "<label>手机号</label><input name=phone required></p>"
+        "<label>手机号</label><input name=phone maxlength=11 required></p>"
         "<p><label>性别</label><select name=gender><option>男</option>"
-        "<option>女</option><option>其他</option></select>"
-        "<label>身份证号</label><input name=id_card maxlength=18 required></p>"
+        "<option>女</option><option>其他</option></select></p>"
         "<p><label>商品</label><select name=product_id>", B);
     sb_product_options(&b, 0);
     sb_addf(&b, "</select><label>数量</label>"
@@ -232,15 +230,14 @@ void cl_walkin(int fd, Req *r, Session *s)
     const char *name = fp(r, "name");
     const char *phone = fp(r, "phone");
     const char *gender = fp(r, "gender");
-    const char *idc = fp(r, "id_card");
     long product_id = num_or(fp(r, "product_id"), 0);
     long qty = num_or(fp(r, "qty"), 0);
-    if (!name[0] || !phone[0] || strlen(idc) != 18 || product_id <= 0 ||
+    if (!name[0] || strlen(phone) != 11 || product_id <= 0 ||
         qty < 1 || qty > 999) {
-        goto_msg(fd, "/clerk", "信息不完整(身份证18位)");
+        goto_msg(fd, "/clerk", "信息不完整(手机号11位)");
         return;
     }
-    long long cid = customer_upsert(name, phone, gender, idc);
+    long long cid = customer_upsert(name, phone, gender);
     if (cid <= 0) {
         goto_msg(fd, "/clerk", "顾客建档失败");
         return;

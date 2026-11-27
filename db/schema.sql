@@ -2,20 +2,20 @@
 -- 云仓优选 · 电商库存管理系统  数据库设计 (MySQL / MariaDB, utf8mb4)
 -- ----------------------------------------------------------------------------
 -- 概念模型(实体 → 关系)：
---   分区 zone 1-N 商品 product        (科室 → 医生的对应物)
---   分区 zone 1-N 库位 slot           (科室 → 诊室的对应物)
+--   分区 zone 1-N 商品 product
+--   分区 zone 1-N 库位 slot
 --   商品 product 1-N 库存 stock N-1 库位 slot   (库存 = 商品在库位的数量+预留)
---   顾客 customer 1-N 预订 reservation N-1 商品 (预约挂号 → 在线预订)
---   顾客 customer 1-N 提货单 visit N-1 商品     (就诊记录 → 到店提货登记)
+--   顾客 customer 1-N 预订 reservation N-1 商品 (预订即锁定预留库存)
+--   顾客 customer 1-N 提货单 visit N-1 商品 (到店提货, 结算后完结)
 --   提货单 visit 1-1 收款 payment               (缴费结算)
---   员工 staff 1-N 排班 shift N-1 库位 slot     (医生排班 → 店员排班)
+--   员工 staff 1-N 排班 shift N-1 库位 slot (店员按库位×日期×班次排班)
 --   员工 staff 1-N 提货单/入库单/收款           (经手人)
 --   入库单 stock_in: 商品 × 库位 补货记录
 -- 关系模式(主键加粗, 外键用 FK 标注)：
 --   zone(zone_id, name, location)
 --   product(product_id, FK zone_id, name, spec, price, warn_qty)
 --   slot(slot_id, FK zone_id, code, open_time, close_time, active)
---   customer(customer_id, name, phone, gender, id_card, balance, pwd_hash, created_at)
+--   customer(customer_id, name, phone UK, gender, balance, pwd_hash, created_at)
 --   staff(staff_id, name, role, FK zone_id, title, phone, work_status, schedule_perm, pwd_hash)
 --   stock(stock_id, FK product_id, FK slot_id, qty, reserved)  UNIQUE(product_id, slot_id)
 --   stock_in(in_id, FK product_id, FK slot_id, qty, FK staff_id, created_at)
@@ -31,7 +31,7 @@
 --   session(token, role, ref_id, name, created_at, expires_at)
 --   daily_report(day PK, orders, revenue)          -- 定时任务汇总
 -- 完整性约束：
---   实体完整性: 各表主键; 唯一约束: 分区名/商品(分区+名称+规格)/库位编号/顾客身份证
+--   实体完整性: 各表主键; 唯一约束: 分区名/商品(分区+名称+规格)/库位编号/顾客手机号
 --   参照完整性: 全部外键, InnoDB 强制
 --   用户自定义: CHECK 价格/数量/余额非负, 预留<=库存, 性别与状态枚举
 --   一致性: 预订/取消/核验/结算全部用"带条件的单行 UPDATE + 事务"保证不超卖
@@ -51,7 +51,7 @@ CREATE TABLE zone (
   zone_id   INT AUTO_INCREMENT PRIMARY KEY,
   name      VARCHAR(40) NOT NULL UNIQUE COMMENT '分区名(如:食品日用)',
   location  VARCHAR(80) NOT NULL COMMENT '仓库位置'
-) ENGINE=InnoDB COMMENT='商品分区(对应参考系统的"科室")';
+) ENGINE=InnoDB COMMENT='商品分区';
 
 CREATE TABLE product (
   product_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -62,12 +62,12 @@ CREATE TABLE product (
   warn_qty   INT NOT NULL DEFAULT 10 COMMENT '低库存预警阈值' CHECK (warn_qty >= 0),
   FOREIGN KEY (zone_id) REFERENCES zone(zone_id),
   UNIQUE KEY uq_product (zone_id, name, spec)
-) ENGINE=InnoDB COMMENT='商品目录(对应"医生")';
+) ENGINE=InnoDB COMMENT='商品目录';
 
 CREATE TABLE slot (
   slot_id    INT AUTO_INCREMENT PRIMARY KEY,
   zone_id    INT NOT NULL,
-  code       VARCHAR(20) NOT NULL UNIQUE COMMENT '库位/取货台编号(对应"诊室号")',
+  code       VARCHAR(20) NOT NULL UNIQUE COMMENT '库位/取货台编号',
   open_time  TIME NOT NULL DEFAULT '08:00',
   close_time TIME NOT NULL DEFAULT '22:00',
   active     TINYINT(1) NOT NULL DEFAULT 1 COMMENT '1=启用 0=停用',
@@ -78,13 +78,12 @@ CREATE TABLE slot (
 CREATE TABLE customer (
   customer_id INT AUTO_INCREMENT PRIMARY KEY,
   name        VARCHAR(40) NOT NULL,
-  phone       VARCHAR(20) NOT NULL,
+  phone       VARCHAR(20) NOT NULL UNIQUE COMMENT '手机号(登录账号)',
   gender      ENUM('男','女','其他') NOT NULL DEFAULT '其他',
-  id_card     CHAR(18) NOT NULL UNIQUE COMMENT '身份证号(登录账号之一)',
   balance     DECIMAL(10,2) NOT NULL DEFAULT 0 COMMENT '会员余额' CHECK (balance >= 0),
   pwd_hash    CHAR(64) NOT NULL COMMENT 'SHA2(CONCAT("cm:",明文),256)',
   created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB COMMENT='顾客/会员(对应"患者")';
+) ENGINE=InnoDB COMMENT='顾客/会员';
 
 CREATE TABLE staff (
   staff_id      INT AUTO_INCREMENT PRIMARY KEY,
@@ -137,7 +136,7 @@ CREATE TABLE reservation (
   FOREIGN KEY (customer_id) REFERENCES customer(customer_id),
   FOREIGN KEY (product_id)  REFERENCES product(product_id),
   FOREIGN KEY (slot_id)     REFERENCES slot(slot_id)
-) ENGINE=InnoDB COMMENT='在线预订(对应"预约表")';
+) ENGINE=InnoDB COMMENT='在线预订';
 
 CREATE TABLE visit (
   visit_id    INT AUTO_INCREMENT PRIMARY KEY,
@@ -159,7 +158,7 @@ CREATE TABLE visit (
   FOREIGN KEY (slot_id)     REFERENCES slot(slot_id),
   FOREIGN KEY (staff_id)    REFERENCES staff(staff_id),
   FOREIGN KEY (from_rid)    REFERENCES reservation(reservation_id)
-) ENGINE=InnoDB COMMENT='提货单/出库登记(对应"就诊信息表")';
+) ENGINE=InnoDB COMMENT='提货单/出库登记';
 
 CREATE TABLE payment (
   pay_id   INT AUTO_INCREMENT PRIMARY KEY,
@@ -248,10 +247,10 @@ INSERT INTO slot (zone_id, code, open_time, close_time) VALUES
   (3,'C01','08:00','22:00'),
   (4,'D01','07:00','20:00'), (4,'D02','07:00','20:00');
 
-INSERT INTO customer (name, phone, gender, id_card, balance, pwd_hash) VALUES
-  ('张三','13800000001','男','110101199001011234', 200.00, SHA2('cm:123456',256)),
-  ('李四','13800000002','女','110101199202023456',  50.00, SHA2('cm:123456',256)),
-  ('王五','13800000003','男','110101198505053457',   0.00, SHA2('cm:123456',256));
+INSERT INTO customer (name, phone, gender, balance, pwd_hash) VALUES
+  ('张三','13800000001','男', 200.00, SHA2('cm:123456',256)),
+  ('李四','13800000002','女', 50.00, SHA2('cm:123456',256)),
+  ('王五','13800000003','男', 0.00, SHA2('cm:123456',256));
 
 INSERT INTO staff (name, role, zone_id, title, phone, work_status, schedule_perm, pwd_hash) VALUES
   ('陈店长','admin',NULL,'店长','13900000001','在岗',1, SHA2('cm:admin123',256)),

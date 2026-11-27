@@ -10,15 +10,15 @@ BASE="${1:-http://127.0.0.1:8088}"
 TD="$(mktemp -d)"
 N=20; QTY=1          # 每请求1件, 成功数=可用量与请求数的较小值(确定性)
 RAND=$RANDOM
-IDCARD="11010119850101$(printf %04d $((RAND % 10000)))"
+WPHONE="136$(printf %08d $((RAND % 100000000)))"
 EXPECT=$(date -d '+2 hour' '+%Y-%m-%dT%H:%M')
 PID_PROD=3                                   # 双肩包, 库位C01
 qs() { mysql --default-character-set=utf8mb4 -ucloudmart -pCHANGE_ME_DB_PASSWORD -h127.0.0.1 cloudmart -N -e "$1" 2>/dev/null; }
 
 echo "== 准备: 建测试顾客并登录 =="
 curl -s -c "$TD/c.jar" -X POST "$BASE/reg" \
-  -d "name=并发用户$RAND&phone=136$RAND&gender=男&id_card=$IDCARD&password=test123" >/dev/null
-CID=$(qs "SELECT customer_id FROM customer WHERE id_card='$IDCARD'")
+  -d "name=并发用户$RAND&phone=$WPHONE&gender=男&password=test123" >/dev/null
+CID=$(qs "SELECT customer_id FROM customer WHERE phone='$WPHONE'")
 echo "customer_id=$CID"
 
 BEFORE=$(qs "SELECT COALESCE(SUM(reserved),0) FROM stock WHERE product_id=$PID_PROD")

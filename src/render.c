@@ -108,7 +108,7 @@ void page(int fd, const Req *r, const Session *s,
         sb_addf(&b, "</nav></header><div class=flash>%s</div><main>", h(msg));
     else
         sb_addf(&b, "</nav></header><main>");
-    sb_addf(&b, "%s</main><footer>云仓优选 · C + MySQL 课程大作业"
+    sb_addf(&b, "%s</main><footer>云仓优选库存管理系统"
                 " · <a href=\"%s/\">返回首页</a></footer></body></html>",
             body_html ? body_html : "", B);
     resp_html(fd, b.p ? b.p : "");
