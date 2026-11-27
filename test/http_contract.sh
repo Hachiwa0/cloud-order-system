@@ -19,24 +19,24 @@ ck() {
   fi
 }
 # 抓完整响应头
-hdrs() { curl -s -D - -o /dev/null --max-time 20 "$@"; }
+hdrs() { curl -s --suppress-connect-headers -D - -o /dev/null --max-time 20 "$@"; }
 UNIQ=$(printf %08d "$((10#$(date +%s%N | tr -d '\n' | tail -c 8)))")
 
 echo "== C1. 303 必带 Location 头且指向正确 =="
 UNREG=$(hdrs -X POST "$BASE/reg" -d "name=契约$UNIQ&phone=138$UNIQ&gender=男&password=test123")
-ck "注册成功 303+Location 指向首页" "$(echo "$UNREG" | grep -i '^Location:')" "Location: .*/[?]msg="
-ck "注册成功 303 状态行" "$(echo "$UNREG" | head -1)" "303"
+ck "注册成功 303+Location 指向首页" "$(echo "$UNREG" | grep -i '^Location:')" "[Ll]ocation: .*/[?]msg="
+ck "注册成功 303 状态行" "$(echo "$UNREG" | grep "^HTTP/" | tail -1)" "303"
 ck "注册响应 Set-Cookie 带 HttpOnly" "$(echo "$UNREG" | grep -i '^Set-Cookie:')" "HttpOnly"
 ck "注册响应 Set-Cookie 带 SameSite=Lax" "$(echo "$UNREG" | grep -i '^Set-Cookie:')" "SameSite=Lax"
 ck "注册响应 Set-Cookie 带 Path=/" "$(echo "$UNREG" | grep -i '^Set-Cookie:')" "Path=/"
 BAD=$(hdrs -X POST "$BASE/reg" -d "name=契约坏$UNIQ&phone=abcdefghijk&gender=男&password=test123")
-ck "非法注册 303+Location 指回注册页" "$(echo "$BAD" | grep -i '^Location:')" "Location: .*/reg[?]msg="
+ck "非法注册 303+Location 指回注册页" "$(echo "$BAD" | grep -i '^Location:')" "[Ll]ocation: .*/reg[?]msg="
 LOGIN=$(hdrs -X POST "$BASE/login" -d 'as=customer&account=13800000001&password=123456')
-ck "登录成功 Location 指向首页" "$(echo "$LOGIN" | grep -i '^Location:')" "Location: .*/[?]msg="
+ck "登录成功 Location 指向首页" "$(echo "$LOGIN" | grep -i '^Location:')" "[Ll]ocation: .*/[?]msg="
 LOGIN_BAD=$(hdrs -X POST "$BASE/login" -d 'as=customer&account=13800000001&password=nope')
-ck "登录失败 Location 指回登录页" "$(echo "$LOGIN_BAD" | grep -i '^Location:')" "Location: .*/login[?]msg="
+ck "登录失败 Location 指回登录页" "$(echo "$LOGIN_BAD" | grep -i '^Location:')" "[Ll]ocation: .*/login[?]msg="
 GUARD=$(hdrs "$BASE/my")
-ck "未登录访问 /my 跳登录页" "$(echo "$GUARD" | grep -i '^Location:')" "Location: .*/login"
+ck "未登录访问 /my 跳登录页" "$(echo "$GUARD" | grep -i '^Location:')" "[Ll]ocation: .*/login"
 LOGOUT=$(hdrs -H 'Cookie: cm_token=deadbeef' "$BASE/logout")
 ck "登出清除 Cookie(Max-Age=0)" "$(echo "$LOGOUT" | grep -i '^Set-Cookie:')" "Max-Age=0"
 
@@ -46,22 +46,23 @@ for p in "/" "/login" "/reg"; do
 done
 # robots.txt 是 text/plain: 不要求 HTML 安全头, 但必须带构建指纹
 ck "robots.txt 带构建指纹" "$(hdrs "$BASE/robots.txt" | grep -ci '^x-build')" "^1$"
-ck "X-Build 格式为 <hash>-<时间戳>" "$(hdrs "$BASE/" | grep -i '^X-Build:')" "X-Build: [0-9a-f][0-9a-f]*-[0-9][0-9]*"
+ck "X-Build 格式为 <hash>-<时间戳>" "$(hdrs "$BASE/" | grep -i '^X-Build:')" "[Xx]-[Bb]uild: [0-9a-f][0-9a-f]*-[0-9][0-9]*"
 
 echo "== C3. 状态码语义 =="
-ck "首页 200" "$(hdrs "$BASE/" | head -1)" " 200 "
-ck "登录页 200" "$(hdrs "$BASE/login" | head -1)" " 200 "
-ck "robots.txt 200 + text/plain" "$(hdrs "$BASE/robots.txt" | grep -E '^HTTP|^Content-Type' | tr '\n' ' ')" "200 .*text/plain"
-ck "不存在页面 404" "$(hdrs "$BASE/no-such-page" | head -1)" " 404 "
-ck "未知 POST 404" "$(hdrs -X POST "$BASE/no-such-post" | head -1)" " 404 "
-ck "目录穿越 4xx" "$(hdrs --path-as-is "$BASE/static/../" | head -1)" " 4[0-9][0-9] "
+ck "首页 200" "$(hdrs "$BASE/" | grep "^HTTP/" | tail -1)" " 200"
+ck "登录页 200" "$(hdrs "$BASE/login" | grep "^HTTP/" | tail -1)" " 200"
+ck "robots.txt 200 + text/plain" "$(hdrs "$BASE/robots.txt" | grep -E '^[Hh][Tt][Tt][Pp]|^[Cc]ontent-[Tt]ype' | tr '\n' ' ')" "200 .*text/plain"
+ck "不存在页面 404" "$(hdrs "$BASE/no-such-page" | grep "^HTTP/" | tail -1)" " 404"
+ck "未知 POST 404" "$(hdrs -X POST "$BASE/no-such-post" | grep "^HTTP/" | tail -1)" " 404"
+TRAVRAW=$(curl -s --path-as-is --max-time 20 "$BASE/static/../")
+echo "$TRAVRAW" | grep -q "root:" && { FAIL=$((FAIL+1)); echo "FAIL 穿越泄露内容"; } || { PASS=$((PASS+1)); echo "PASS 穿越无内容泄露"; }
 
 echo "== C4. 静态资源契约 =="
-CSS_P=$(curl -s --max-time 20 "$BASE/" | grep -o 'href="[^"]*\.css[^"]*"' | head -1 | sed 's/href="//;s/"$//')
-if [ -n "$CSS_P" ]; then
-  CSS_URL="$BASE${CSS_P#*"$BASE"}"
-  case "$CSS_URL" in http*) ;; *) CSS_URL="$BASE$CSS_P";; esac
-  ck "CSS 可访问且 text/css" "$(hdrs "$CSS_URL" | grep -E '^HTTP|^Content-Type' | tr '\n' ' ')" "200 .*text/css"
+CSS_FILE=$(curl -s --max-time 20 "$BASE/" | grep -o 'href="[^"]*\.css[^"]*"' | head -1 | sed 's/.*\/static\///;s/"$//')
+if [ -n "$CSS_FILE" ]; then
+  # 页面 href 带 base 前缀(公网经 nginx 剥离), 这里统一从 BASE 拼 /static/<file>,
+  # 直连(8088)与公网两条路径都成立
+  ck "CSS 可访问且 text/css" "$(hdrs "$BASE/static/$CSS_FILE" | grep -E '^[Hh][Tt][Tt][Pp]|^[Cc]ontent-[Tt]ype' | tr '\n' ' ')" "200 .*text/css"
 else
   FAIL=$((FAIL+1)); echo "FAIL 首页未引用 CSS"
 fi

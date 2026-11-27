@@ -232,7 +232,7 @@ HDRS=$(curl -s -D - -o /dev/null --max-time 20 "$BASE/login")
 ck "安全响应头 X-Frame-Options" "$(echo "$HDRS" | grep -i x-frame)" "DENY"
 ck "安全响应头 nosniff" "$(echo "$HDRS" | grep -i nosniff)" "nosniff"
 ck "安全响应头 no-store" "$(echo "$HDRS" | grep -i 'cache-control')" "no-store"
-ck "构建指纹头存在" "$(echo "$HDRS" | grep -i '^X-Build:')" "X-Build: [0-9a-f]"
+ck "构建指纹头存在" "$(echo "$HDRS" | grep -i '^x-build:')" "[0-9a-f]-[0-9]"
 TRAV=$(curl -s --path-as-is --max-time 20 "$BASE/static/../../etc/passwd")
 if echo "$TRAV" | grep -q "root:"; then
   FAIL=$((FAIL+1)); echo "FAIL 目录穿越泄露 /etc/passwd"
