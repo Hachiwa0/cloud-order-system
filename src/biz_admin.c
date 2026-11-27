@@ -207,7 +207,7 @@ void ad_product_edit(int fd, Req *r, Session *s)
 {
     (void)s;
     long id = num_or(q(r, "id"), 0);
-    if (fp(r, "price")[0]) {                                  /* POST 保存 */
+    if (strcmp(r->method, "POST") == 0) {                                  /* POST 保存 */
         double price = fnum_or(fp(r, "price"), -1);
         long warn = num_or(fp(r, "warn_qty"), 10);
         if (id <= 0 || price < 0) { goto_msg(fd, "/ad_products", "参数不合法"); return; }
@@ -263,7 +263,7 @@ void ad_stock_in(int fd, Req *r, Session *s)
 void ad_zones(int fd, Req *r, Session *s)
 {
     (void)s;
-    if (fp(r, "name")[0]) {                                   /* POST 新增 */
+    if (strcmp(r->method, "POST") == 0) {                                   /* POST 新增 */
         long long zid = db_ins("INSERT INTO zone (name, location) VALUES ('%s','%s')",
                                esc(fp(r, "name")), esc(fp(r, "location")));
         goto_msg(fd, "/ad_zones", zid > 0 ? "分区已新增" : "新增失败(可能重名)");
@@ -294,7 +294,7 @@ void ad_zones(int fd, Req *r, Session *s)
 void ad_slots(int fd, Req *r, Session *s)
 {
     (void)s;
-    if (fp(r, "code")[0]) {                                   /* POST 新增 */
+    if (strcmp(r->method, "POST") == 0) {                                   /* POST 新增 */
         long long sid = db_ins(
             "INSERT INTO slot (zone_id, code, open_time, close_time) "
             "VALUES (%ld,'%s','%s','%s')",
@@ -303,7 +303,7 @@ void ad_slots(int fd, Req *r, Session *s)
         goto_msg(fd, "/ad_slots", sid > 0 ? "库位已新增" : "新增失败(编号重复?)");
         return;
     }
-    if (fp(r, "toggle")[0]) {                                 /* POST 启停 */
+    if (strcmp(r->method, "POST") == 0) {                                 /* POST 启停 */
         long sid = num_or(fp(r, "toggle"), 0);
         db_x("UPDATE slot SET active = 1 - active WHERE slot_id=%ld", sid);
         goto_msg(fd, "/ad_slots", "库位状态已切换");
@@ -351,7 +351,7 @@ void ad_staff(int fd, Req *r, Session *s)
     const char *B = g_cfg.base;
     long edit_id = num_or(q(r, "edit"), 0);
 
-    if (fp(r, "new_name")[0]) {                               /* POST 新增 */
+    if (strcmp(r->method, "POST") == 0) {                               /* POST 新增 */
         long zone_id = num_or(fp(r, "zone_id"), 0);
         char zv[24] = "NULL";                                 /* 分区可为空 */
         if (zone_id > 0) snprintf(zv, sizeof zv, "%ld", zone_id);
@@ -367,7 +367,7 @@ void ad_staff(int fd, Req *r, Session *s)
         goto_msg(fd, "/ad_staff", sid > 0 ? "员工已新增" : "新增失败");
         return;
     }
-    if (fp(r, "edit_id")[0]) {                                /* POST 修改 */
+    if (strcmp(r->method, "POST") == 0) {                                /* POST 修改 */
         long id = num_or(fp(r, "edit_id"), 0);
         const char *pwd = fp(r, "password");
         int ok = db_x(
@@ -463,7 +463,7 @@ void ad_shifts(int fd, Req *r, Session *s)
     (void)s;
     const char *day = fp(r, "date")[0] ? fp(r, "date") : q(r, "date");
 
-    if (fp(r, "add")[0]) {                                    /* POST 加班 */
+    if (strcmp(r->method, "POST") == 0) {                                    /* POST 加班 */
         long staff_id = num_or(fp(r, "staff_id"), 0);
         long slot_id = num_or(fp(r, "slot_id"), 0);
         const char *d = fp(r, "date");
@@ -479,7 +479,7 @@ void ad_shifts(int fd, Req *r, Session *s)
         goto_msg(fd, "/ad_shifts", "排班参数不完整");
         return;
     }
-    if (fp(r, "cancel")[0]) {                                 /* POST 取消 */
+    if (strcmp(r->method, "POST") == 0) {                                 /* POST 取消 */
         db_x("UPDATE shift SET status='已取消' WHERE shift_id=%ld "
              "AND status='已排'", num_or(fp(r, "cancel"), 0));
         goto_msg(fd, "/ad_shifts", "已取消该排班");

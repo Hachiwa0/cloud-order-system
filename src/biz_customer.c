@@ -142,7 +142,7 @@ void pg_home(int fd, Req *r, Session *s)
 void pg_reg(int fd, Req *r, Session *s)
 {
     const char *B = g_cfg.base;
-    if (fp(r, "name")[0]) {                                   /* POST 提交 */
+    if (strcmp(r->method, "POST") == 0) {                                   /* POST 提交 */
         const char *name  = fp(r, "name");
         const char *phone = fp(r, "phone");
         const char *gender= fp(r, "gender");
@@ -188,7 +188,7 @@ void pg_reg(int fd, Req *r, Session *s)
 void pg_login(int fd, Req *r, Session *s)
 {
     const char *B = g_cfg.base;
-    if (fp(r, "account")[0]) {                                /* POST 提交 */
+    if (strcmp(r->method, "POST") == 0) {                                /* POST 提交 */
         const char *acc = fp(r, "account");
         const char *pwd = fp(r, "password");
         int as_staff    = strcmp(fp(r, "as"), "staff") == 0;
@@ -257,9 +257,15 @@ void pg_reserve(int fd, Req *r, Session *s)
     if (strcmp(s->role, "customer") != 0) { goto_msg(fd, "/login", "请先以顾客身份登录"); return; }
     long product_id = num_or(fp(r, "product_id"), 0);
     long qty        = num_or(fp(r, "qty"), 0);
-    char dt[32];
+    char dt[32], now[32];
     if (product_id <= 0 || qty < 1 || qty > 999 || !valid_dt(fp(r, "expect_time"), dt, sizeof dt)) {
         goto_msg(fd, "/", "参数不完整,请重新填写");
+        return;
+    }
+    /* 预计到店时间必须晚于当前(过去的时间是非法输入, 不允许依赖过期任务兜底) */
+    fmt_now(now, sizeof now);
+    if (strcmp(dt, now) <= 0) {
+        goto_msg(fd, "/", "预计到店时间须晚于当前时间");
         return;
     }
     db_tx_begin();
@@ -377,7 +383,7 @@ void pg_arrive(int fd, Req *r, Session *s)
 {
     if (strcmp(s->role, "customer") != 0) { goto_msg(fd, "/login", "请先以顾客身份登录"); return; }
     const char *B = g_cfg.base;
-    if (fp(r, "product_id")[0]) {                             /* POST */
+    if (strcmp(r->method, "POST") == 0) {                             /* POST */
         long product_id = num_or(fp(r, "product_id"), 0);
         long qty        = num_or(fp(r, "qty"), 0);
         if (product_id <= 0 || qty < 1 || qty > 999) {

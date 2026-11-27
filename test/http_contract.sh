@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# http_contract.sh —— HTTP 协议契约测试(第一层防线)
+# 断言"协议本身"而非"业务结果": 每个 303 必带 Location 且指向正确页面,
+# Cookie 必须带安全属性, 每个响应带构建指纹, 404 语义正确。
+# 背景: redirect() 曾长期缺失 Location 头(meta refresh 掩盖), 业务断言全绿
+# 而协议早已损坏 —— 本文件专防这一类缺陷。
+# 用法: bash test/http_contract.sh [BASE_URL]   (默认 http://127.0.0.1:8088)
+set -u
+BASE="${1:-http://127.0.0.1:8088}"
+TD="$(mktemp -d)"
+ART="/tmp/contract-artifacts.$$"; mkdir -p "$ART"
+PASS=0; FAIL=0
+
+ck() {
+  if echo "$2" | grep -q "$3"; then PASS=$((PASS+1)); echo "PASS $1";
+  else
+    FAIL=$((FAIL+1)); echo "FAIL $1 (期望匹配: $3)"
+    { echo "== $1"; echo "-- 期望: $3"; echo "-- 实际:"; echo "$2"; } >> "$ART/failures.txt"
+  fi
+}
+# 抓完整响应头
+hdrs() { curl -s -D - -o /dev/null --max-time 20 "$@"; }
+UNIQ=$(printf %08d "$((10#$(date +%s%N | tr -d '\n' | tail -c 8)))")
+
+echo "== C1. 303 必带 Location 头且指向正确 =="
+UNREG=$(hdrs -X POST "$BASE/reg" -d "name=契约$UNIQ&phone=138$UNIQ&gender=男&password=test123")
+ck "注册成功 303+Location 指向首页" "$(echo "$UNREG" | grep -i '^Location:')" "Location: .*/[?]msg="
+ck "注册成功 303 状态行" "$(echo "$UNREG" | head -1)" "303"
+ck "注册响应 Set-Cookie 带 HttpOnly" "$(echo "$UNREG" | grep -i '^Set-Cookie:')" "HttpOnly"
+ck "注册响应 Set-Cookie 带 SameSite=Lax" "$(echo "$UNREG" | grep -i '^Set-Cookie:')" "SameSite=Lax"
+ck "注册响应 Set-Cookie 带 Path=/" "$(echo "$UNREG" | grep -i '^Set-Cookie:')" "Path=/"
+BAD=$(hdrs -X POST "$BASE/reg" -d "name=契约坏$UNIQ&phone=abcdefghijk&gender=男&password=test123")
+ck "非法注册 303+Location 指回注册页" "$(echo "$BAD" | grep -i '^Location:')" "Location: .*/reg[?]msg="
+LOGIN=$(hdrs -X POST "$BASE/login" -d 'as=customer&account=13800000001&password=123456')
+ck "登录成功 Location 指向首页" "$(echo "$LOGIN" | grep -i '^Location:')" "Location: .*/[?]msg="
+LOGIN_BAD=$(hdrs -X POST "$BASE/login" -d 'as=customer&account=13800000001&password=nope')
+ck "登录失败 Location 指回登录页" "$(echo "$LOGIN_BAD" | grep -i '^Location:')" "Location: .*/login[?]msg="
+GUARD=$(hdrs "$BASE/my")
+ck "未登录访问 /my 跳登录页" "$(echo "$GUARD" | grep -i '^Location:')" "Location: .*/login"
+LOGOUT=$(hdrs -H 'Cookie: cm_token=deadbeef' "$BASE/logout")
+ck "登出清除 Cookie(Max-Age=0)" "$(echo "$LOGOUT" | grep -i '^Set-Cookie:')" "Max-Age=0"
+
+echo "== C2. 安全头与构建指纹全响应存在 =="
+for p in "/" "/login" "/reg"; do
+  ck "HTML 安全头齐全($p)" "$(hdrs "$BASE$p" | grep -icE 'x-frame-options|x-content-type-options|cache-control|x-build')" "^4$"
+done
+# robots.txt 是 text/plain: 不要求 HTML 安全头, 但必须带构建指纹
+ck "robots.txt 带构建指纹" "$(hdrs "$BASE/robots.txt" | grep -ci '^x-build')" "^1$"
+ck "X-Build 格式为 <hash>-<时间戳>" "$(hdrs "$BASE/" | grep -i '^X-Build:')" "X-Build: [0-9a-f][0-9a-f]*-[0-9][0-9]*"
+
+echo "== C3. 状态码语义 =="
+ck "首页 200" "$(hdrs "$BASE/" | head -1)" " 200 "
+ck "登录页 200" "$(hdrs "$BASE/login" | head -1)" " 200 "
+ck "robots.txt 200 + text/plain" "$(hdrs "$BASE/robots.txt" | grep -E '^HTTP|^Content-Type' | tr '\n' ' ')" "200 .*text/plain"
+ck "不存在页面 404" "$(hdrs "$BASE/no-such-page" | head -1)" " 404 "
+ck "未知 POST 404" "$(hdrs -X POST "$BASE/no-such-post" | head -1)" " 404 "
+ck "目录穿越 4xx" "$(hdrs --path-as-is "$BASE/static/../" | head -1)" " 4[0-9][0-9] "
+
+echo "== C4. 静态资源契约 =="
+CSS_P=$(curl -s --max-time 20 "$BASE/" | grep -o 'href="[^"]*\.css[^"]*"' | head -1 | sed 's/href="//;s/"$//')
+if [ -n "$CSS_P" ]; then
+  CSS_URL="$BASE${CSS_P#*"$BASE"}"
+  case "$CSS_URL" in http*) ;; *) CSS_URL="$BASE$CSS_P";; esac
+  ck "CSS 可访问且 text/css" "$(hdrs "$CSS_URL" | grep -E '^HTTP|^Content-Type' | tr '\n' ' ')" "200 .*text/css"
+else
+  FAIL=$((FAIL+1)); echo "FAIL 首页未引用 CSS"
+fi
+
+echo
+echo "结果: PASS=$PASS FAIL=$FAIL  (现场留存 $ART)"
+[ "$FAIL" -gt 0 ] && echo "!! 有失败用例, 完整现场见 $ART/failures.txt"
+rm -rf "$TD"
+[ "$FAIL" -eq 0 ]

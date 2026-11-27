@@ -24,6 +24,9 @@ typedef struct {
 
 extern AppCfg g_cfg;
 
+/* 构建指纹(<git短hash>-<构建时间戳>), 定义在 build/build_id.c(Makefile 生成) */
+extern const char *BUILD_ID;
+
 /* 把字符串安全转成数字, 失败给默认值 */
 long   num_or (const char *s, long def);
 double fnum_or(const char *s, double def);

@@ -97,12 +97,14 @@ static void dispatch(int fd, const Req *r)
         return;
     }
 
-    /* 404 */
-    SB b; sb_init(&b);
-    sb_addf(&b, "<div class=card><h2>404</h2><p>页面不存在:%s</p>"
-                "<a class=btn href=\"%s/\">回首页</a></div>", h(r->path), B);
-    page(fd, r, &s, "404", b.p);
-    sb_free(&b);
+    /* 404: 必须是真正的 404 状态码(语义正确), 正文给回首页链接 */
+    {
+        char body[192];
+        snprintf(body, sizeof body,
+                 "<div class=card><h2>404</h2><p>页面不存在:%s</p>"
+                 "<a class=btn href=\"%s/\">回首页</a></div>", h(r->path), B);
+        resp_err(fd, 404, "Not Found", body);
+    }
 }
 
 /* robots.txt: 公网部署不希望被搜索引擎抓后台路径 */

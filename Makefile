@@ -13,6 +13,11 @@ SRC := $(wildcard src/*.c)
 OBJ := $(patsubst src/%.c, build/%.o, $(SRC))
 BIN := bin/inventory
 
+# 构建指纹: 短 git hash, 编进二进制并随每个响应头(X-Build)输出,
+# 部署脚本据此断言"线上跑的就是刚编的这个二进制"
+GIT_ID := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
+BUILDSTAMP := $(shell date '+%Y%m%d%H%M%S')
+
 .PHONY: all clean init-db
 
 all: $(BIN)
@@ -20,12 +25,18 @@ all: $(BIN)
 build:
 	mkdir -p build bin
 
+build/build_id.c: | build
+	printf '/* 自动生成, 勿手改; 每次构建重写以强制重编 */\nconst char *BUILD_ID = "%s-%s";\n' '$(GIT_ID)' '$(BUILDSTAMP)' > $@
+
+build/build_id.o: build/build_id.c | build
+	$(CC) $(CFLAGS) -c $< -o $@
+
 build/%.o: src/%.c | build
 	$(CC) $(CFLAGS) $(MYSQLCF) -c $< -o $@
 
-$(BIN): $(OBJ)
-	$(CC) -o $@ $(OBJ) $(MYSQLLB) -lpthread
-	@echo "构建完成: $(BIN)"
+$(BIN): $(OBJ) build/build_id.o
+	$(CC) -o $@ $(OBJ) build/build_id.o $(MYSQLLB) -lpthread
+	@echo "构建完成: $(BIN) (build $(GIT_ID)-$(BUILDSTAMP))"
 
 clean:
 	rm -rf build bin
