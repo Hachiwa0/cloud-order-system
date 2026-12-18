@@ -1,79 +1,22 @@
-/* form.c —— 表单渲染与输入校验的共享工具(声明见 form.h) */
-#include "common.h"
-#include "form.h"
-#include "db.h"
+#include "render.h"
 
-#include <ctype.h>
-
-/* ------------------------------------------------ 下拉选项 ---------------- */
-
-/* 商品下拉选项(含分区/价格/可用量), 供预订与现场登记表单复用 */
-void sb_product_options(SB *b, int sel)
-{
-    MYSQL_RES *res = db_q(
-        "SELECT p.product_id, p.name, p.spec, z.name, p.price, "
-        "       COALESCE(SUM(s.qty - s.reserved), 0) "
-        "FROM product p JOIN zone z ON z.zone_id = p.zone_id "
-        "LEFT JOIN stock s ON s.product_id = p.product_id "
-        "GROUP BY p.product_id, p.name, p.spec, z.name, p.price "
-        "ORDER BY p.product_id");
-    if (!res) return;
-    for (MYSQL_ROW r = mysql_fetch_row(res); r; r = mysql_fetch_row(res)) {
-        int id = atoi(r[0]);
-        sb_addf(b, "<option value=%d%s>%s %s(%s) ¥%.2f 余%s件</option>",
-                id, id == sel ? " selected" : "", h(r[1]), h(r[2]), h(r[3]),
-                atof(r[4]), r[5] ? r[5] : "0");
-    }
+/* 下拉查询只返回「键、显示文本」。复用启用库位口径，避免展示停用库位的库存。 */
+void options(Req *r, MYSQL_RES *res, int selected) {
+    if (!res) { html(r, "<option disabled>查询失败</option>"); return; }
+    MYSQL_ROW row;
+    while ((row = mysql_fetch_row(res)))
+        html(r, "<option value=\"%s\"%s>%s</option>", h(row[0]),
+             atoi(row[0]) == selected ? " selected" : "", h(row[1]));
     mysql_free_result(res);
 }
 
-/* 启用库位下拉选项 */
-void sb_slot_options(SB *b, int sel)
-{
-    MYSQL_RES *res = db_q("SELECT slot_id, code FROM slot WHERE active=1 ORDER BY code");
-    if (!res) return;
-    for (MYSQL_ROW r = mysql_fetch_row(res); r; r = mysql_fetch_row(res))
-        sb_addf(b, "<option value=%s%s>%s</option>", r[0],
-                atoi(r[0]) == sel ? " selected" : "", h(r[1]));
-    mysql_free_result(res);
+void products(Req *r, int selected) {
+    options(r, db_q("SELECT p.product_id,CONCAT(p.name,' ',p.spec,' · ',z.name,' · ¥',p.price,"
+        "' · 可用 ',COALESCE(SUM(IF(k.active,s.qty-s.reserved,0)),0),' 件') "
+        "FROM product p JOIN zone z USING(zone_id) LEFT JOIN stock s USING(product_id) "
+        "LEFT JOIN slot k ON k.slot_id=s.slot_id GROUP BY p.product_id,p.name,p.spec,z.name,p.price "
+        "ORDER BY p.product_id"), selected);
 }
 
-/* 分区下拉选项(后台表单用) */
-void sb_zone_options(SB *b, int sel)
-{
-    MYSQL_RES *res = db_q("SELECT zone_id, name FROM zone ORDER BY zone_id");
-    if (!res) return;
-    for (MYSQL_ROW r = mysql_fetch_row(res); r; r = mysql_fetch_row(res))
-        sb_addf(b, "<option value=%s%s>%s</option>", r[0],
-                atoi(r[0]) == sel ? " selected" : "", h(r[1]));
-    mysql_free_result(res);
-}
-
-/* ------------------------------------------------ 输入校验 ---------------- */
-
-int form_digits(const char *s)
-{
-    if (!s || !s[0]) return 0;
-    for (const char *p = s; *p; p++)
-        if (!isdigit((unsigned char)*p)) return 0;
-    return 1;
-}
-
-int form_phone(const char *s)
-{
-    return phone_ok(s);                 /* common.c: 11 位且以 1 开头 */
-}
-
-int form_time_hhmm(const char *s)
-{
-    int h, m;
-    if (!s || sscanf(s, "%2d:%2d", &h, &m) != 2) return 0;
-    return h >= 0 && h <= 23 && m >= 0 && m <= 59;
-}
-
-int form_date_ymd(const char *s)
-{
-    int y, mo, d;
-    if (!s || sscanf(s, "%4d-%2d-%2d", &y, &mo, &d) != 3) return 0;
-    return y >= 2000 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31;
-}
+void zones(Req *r) { options(r, db_q("SELECT zone_id,name FROM zone ORDER BY zone_id"), 0); }
+void slots(Req *r) { options(r, db_q("SELECT slot_id,code FROM slot WHERE active=1 ORDER BY code"), 0); }

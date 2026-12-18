@@ -6,19 +6,16 @@ C 语言核心 + MySQL，模块化、无框架、人工可复现。
 
 - 公网部署：https://inventory.example.com/system/（VPS 上 systemd 常驻）
 - 手机端：`apk/out/cloudmart.apk`（WebView 壳，下载地址 https://inventory.example.com/system/cloudmart.apk）
-| 充值入账/余额扣减各成流水（recharge / payment），充值不计营收 |
-|   由报表页销售排行与营收统计分开体现 |
 
 - 数据库设计：ER 图见 [docs/er.png](docs/er.png)（源文件 docs/er.dot，`dot -Tpng` 重新生成）；存量库升级索引执行 `db/indexes.sql`（幂等）
 - 设计原理：**[docs/design.md](docs/design.md)** —— 架构/一致性/安全/测试的设计论证（为什么这样设计）
-- 前端样式：浏览器直接打开 [docs/preview.html](docs/preview.html) 可离线预览全部组件效果（亮/暗色自适应）
-- 代码量：约 2900 行 C + 330 行 SQL，模块化、无框架、人工可复现
-- 测试：e2e 112 项 + 协议契约 25 项 + 全路由巡检 26 项 + 并发超卖攻防，全绿（见第 3 节）
+- 离线预览：[商品目录与后台](docs/preview.html)；[重构审计与验证记录](docs/review.md)
+- 后端：1,451 行 C（含头文件），保留原有 HTTP 路由、主要表单字段和数据库表结构
+- 验证：从项目根目录用普通用户执行 `bash test/isolated.sh`，本地新建临时 MariaDB 实例与应用，测试后自动关闭。无需配置现有数据库。
 
 ![ER图](docs/er.png)
 
-**前端界面**（样式 v2：设计令牌 + 暗色自适应，浏览器打开
-[docs/preview.html](docs/preview.html) 可交互预览全部组件）：
+**前端界面**（实际运行截图）：原创门店与商品插画、按分区筛选和登录后继续预订。后台集中显示经营指标、营收、预警及任务；窄屏表格自动转成带字段名的卡片。
 
 ![首页](docs/screenshot-home.png)
 
@@ -48,23 +45,24 @@ inventory-system/
 ├── db/schema.sql        # 建库建表+二级索引 + 概念模型注释 + 种子数据
 ├── db/indexes.sql       # 存量库索引升级(幂等, 可重复执行)
 ├── src/
-│   ├── common.[ch]      # 配置结构 AppCfg + 数字解析工具
-│   ├── db.[ch]          # MySQL 访问层(惰性连接/esc 转义/事务/错误带errno)
-│   ├── http.[ch]        # 极简 HTTP 服务(fork 每连接, 431/413/405/503 语义)
-│   ├── render.[ch]      # SB 字符串拼接(printf格式属性) + HTML 转义 + 页面布局
-│   ├── form.[ch]        # 表单下拉渲染 + 输入校验(手机号/时段/日期)共享工具
-│   ├── auth.[ch]        # 登录会话(MySQL 会话表 + HttpOnly Cookie)
+│   ├── common.[ch]      # 请求上下文、配置、数字、手机号和日期校验
+│   ├── db.[ch]          # 连接生命周期、转义、SQL 执行和事务
+│   ├── http.c           # HTTP 请求、响应和 fork 服务循环
+│   ├── render.[ch]      # HTML 转义、导航、表格、统一跳转
+│   ├── form.c           # 商品、分区、库位等下拉选项
+│   ├── auth.c           # 登录会话(MySQL 会话表 + HttpOnly Cookie)
 │   ├── stock.c          # 库存原子操作(选位/预留/释放/建提货单), 全局共用
 │   ├── biz_customer.c   # 顾客端: 目录/注册/登录/预订/取消/到店登记/我的订单
 │   ├── biz_clerk.c      # 店员台: 核验转单/结算收款/现场登记/顾客速查
-│   ├── biz_admin.c      # 后台概览 + 后台模块共享部件(子导航/统计卡片)
+│   ├── biz_admin.c      # 经营概览、七日营收、预警和日报
 │   ├── biz_admin_goods.c# 后台: 商品/入库/分区/库位/库存对账
 │   ├── biz_admin_hr.c   # 后台: 员工/排班
 │   ├── biz_admin_ops.c  # 后台: 报表/顾客查询/充值/任务日志
-│   ├── task.[ch]        # 定时任务(过期预订/超时关单/低库存/日汇总)
+│   ├── task.c           # 定时任务(过期预订/超时关单/低库存/日汇总)
 │   └── main.c           # 配置加载 + 路由表(角色+方法门禁) + 分发
-├── web/style.css        # 唯一静态资源
-├── test/                # e2e 112项 / 协议契约 25项 / 路由巡检 26项 / 并发攻防
+├── views/               # HTML 片段；embed.awk 在构建时将片段转为 C 字符串
+├── web/                 # 样式、交互增强、本地 SVG 图标和插画
+├── test/                # 隔离建库 / 业务 / 契约 / 巡检 / 并发 / 边界用例
 ├── conf/app.conf.example# 配置样例(port/db_port/db/base/web_root/cookie_secure)
 ├── deploy/              # systemd 单元 + 一键部署脚本
 └── apk/                 # WebView 壳(手写 smali, aapt2+smali+jarsigner 打包)
@@ -72,20 +70,20 @@ inventory-system/
 
 ## 3. 本地复现(5 步)
 
-依赖：`gcc make mariadb-server default-libmysqlclient-dev`(Debian/Kali) 或
+依赖：`gcc make awk mariadb-server default-libmysqlclient-dev`(Debian/Kali) 或
 `mysql-server libmysqlclient-dev`(Ubuntu)，客户端库需提供 `mysql_config`。
 
 ```bash
-# ① 建库导数据(注意 --default-character-set, 否则中文双重编码)
+# ① 仅限首次安装到空库。schema.sql 会删除同名表！已有作业数据请跳过导入。
 sudo systemctl start mariadb
-sudo mysql < db/schema.sql
+sudo mysql --default-character-set=utf8mb4 < db/schema.sql
 sudo mysql -e "CREATE USER IF NOT EXISTS 'cloudmart'@'localhost' IDENTIFIED BY 'CHANGE_ME_DB_PASSWORD'; \
                CREATE USER IF NOT EXISTS 'cloudmart'@'127.0.0.1' IDENTIFIED BY 'CHANGE_ME_DB_PASSWORD'; \
                GRANT ALL ON cloudmart.* TO 'cloudmart'@'localhost'; \
                GRANT ALL ON cloudmart.* TO 'cloudmart'@'127.0.0.1'; FLUSH PRIVILEGES;"
 
 # ② 配置(本地 base 留空)
-cp conf/app.conf.example conf/app.conf
+test -f conf/app.conf || cp conf/app.conf.example conf/app.conf
 
 # ③ 构建(-Wall -Wextra 零警告)
 make
@@ -93,7 +91,7 @@ make
 # ④ 运行(默认 8088)
 ./bin/inventory
 
-# ⑤ 端到端测试(112 项断言, 含死分支回归/GET变更防护/定时任务实战/目录穿越攻防)
+# ⑤ 建议在另一个终端执行 bash test/isolated.sh。下面四条会修改数据，仅用于专用测试库。
 #    测试直连数据库的凭据用环境变量传入(与 conf/app.conf 一致):
 DB_PASS=你的库密码 bash test/e2e.sh
 DB_PASS=你的库密码 bash test/http_contract.sh
@@ -140,8 +138,7 @@ location /system/ {
 服务管理：`sudo systemctl restart inventory`；日志：`journalctl -u inventory -f`。
 数据库每日 03:30 自动备份到 `~/backups/`（保留 7 份，`deploy/backup.timer`）。
 存量库升级索引（幂等，可重复执行）：`mysql ... < db/indexes.sql`。
-对生产环境跑完整测试：`bash test/e2e.sh https://inventory.example.com/system`（112 项，
-结果查库走 SSH）。
+整套回归限专用测试库；部署后只核对构建指纹和只读页面。本次重构未部署到公网。
 
 ## 5. 定时任务（task.c，30 秒一轮）
 
@@ -159,7 +156,7 @@ location /system/ {
 
 ## 6. 数据一致性设计（不超卖的关键）
 
-- 所有库存变动 = 事务内"带条件的单行 UPDATE"，`affected_rows != 1` 即回滚：
+- 所有库存变动都在事务内检查条件和受影响行数。核验、结算与过期回收都检查当前状态：
   预留 `... SET reserved=reserved+n WHERE qty-reserved>=n`
   实扣 `... SET qty=qty-n, reserved=reserved-n WHERE qty>=n AND reserved>=n`
 - 选库位 `SELECT ... FOR UPDATE` 行锁，防止并发选到同一份可用量
@@ -189,23 +186,24 @@ https://inventory.example.com/system/cloudmart.apk。
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| 本地 e2e 偶发批量 FAIL(不同用例) | WSL2 回环在大量短连接风暴下的网络抖动(应用层已带连接重试+超时) | 重跑即可; 生产真内核环境稳定, 以 `bash test/e2e.sh https://inventory.example.com/system` 为权威 |
+| 本地 e2e 偶发批量 FAIL(不同用例) | WSL2 回环在大量短连接风暴下的网络抖动(应用层已带连接重试+超时) | 先检查现场日志和应用、测试直连的 DB_PORT，再用隔离脚本复现 |
 | 高压并发时偶报 `SQL错误(5027)`(列数超限) | MariaDB Connector/C 在 WSL2 连接风暴下的瞬时状态错乱, 内核 ListenDrops 为 0, 重启环境后复现消失; 新旧二进制表现一致 | 环境噪声; db 层已带错误码留痕(`[db pid=..] SQL错误(5027)`)便于归因, 生产内核未出现 |
-| 数据库重启后任务线程不再写日志 | 旧版本无重连逻辑 | 现版本已带 ping+RECONNECT+读写超时, 30 秒内自愈 |
+| 数据库重启后任务暂停 | 连接中断 | 每次请求和每轮任务独立建连；检查数据库状态与连接配置，不在事务中途自动重连 |
 | 中文入库变 ???? | 导入时客户端字符集不是 utf8mb4 | 导入必须带 `--default-character-set=utf8mb4` |
 | systemd 显示 exit-code 失败 | 旧版本 SIGTERM 处理器把信号号当退出码 | 已修复, `systemctl show inventory -p Result` 应为 success |
 
 ## 9. 已知边界与后续改进
 
 - 当前实现的安全边界：密码无盐 SHA-256、无 CSRF token
-  (但所有变更路由已强制 POST-only + Cookie SameSite=Lax 双保险，跨站
-  链接无法再触发 GET 变更)；生产化应换 bcrypt/argon2
-- http.c 单字节找头边界是刻意的简单实现，高并发场景应换 epoll + 池
+  （专用业务写入路由要求 POST，登出仍为原来的 GET 链接）；生产化前需另行迁移密码存储、加入请求校验、移除演示账号并实施限速
+- HTTP 服务按连接派生进程，面向单店课程演示，不针对持续高并发优化
   (现已有并发子进程上限 128, 超限回 503 防连接风暴打爆进程表)
 - 报表仅覆盖营收维度，可扩展库存周转率、预订履约率
 - 登录无失败限速，公网部署可在 nginx 层加 limit_req
 
-## 10. 重构记录(2026-12)
+## 10. 上一版重构记录（历史实现）
+
+以下为原项目历史记录，其中模块、函数名和实现方式已在新版本调整。当前版本见 [审计及验证记录](docs/review.md)。
 
 本轮"评估→重构"修复的问题，均有回归用例锁定：
 

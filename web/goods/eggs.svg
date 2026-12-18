@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 128" stroke="#38493e" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round" fill="none">
+ <defs><g id="egg"><path fill="#ffcb8e" d="M0 0C-19 0-11-32 0-33 11-34 19 0 0 0Z"/><path d="M-6-16q1-6 5-9" stroke="#fff7d2" stroke-width="3"/></g></defs>
+ <ellipse fill="#15463b" opacity=".12" stroke="none" cx="71" cy="108" rx="59" ry="7"/>
+ <g transform="rotate(-6 72 64)">
+  <path fill="#73b48c" d="M28 67 17 38q-2-9 9-12h86q8 0 9 11l4 35Z"/>
+  <rect x="29" y="33" width="81" height="22" rx="8" fill="#b4da9d"/>
+  <path fill="#79b58d" d="M13 79 30 57h97l5 22-14 18H16Z"/>
+  <use href="#egg" x="41" y="73"/><use href="#egg" x="65" y="73"/><use href="#egg" x="89" y="73"/><use href="#egg" x="113" y="73"/>
+  <use href="#egg" x="29" y="89"/><use href="#egg" x="54" y="89"/><use href="#egg" x="79" y="89"/><use href="#egg" x="104" y="89"/>
+  <path fill="#acd9a8" d="M14 78h105v9l-6 15H96l-5-6-6 6H70l-5-6-6 6H43l-4-6-5 6H19l-5-14Z"/>
+  <path fill="#64a77a" d="m119 78 12-13v16l-5 10-13 11Z"/>
+  <path d="M15 87h103l13-14"/>
+ </g>
+</svg>

@@ -1,0 +1,48 @@
+<!-- edit_staff -->
+<section class="panel" id="edit"><h2>修改员工 · %s（工号 %d）</h2>
+<form method="post" class="fields">
+  <input type="hidden" name="action" value="edit"><input type="hidden" name="edit_id" value="%d">
+  <label>电话<input name="phone" type="tel" pattern="[0-9]+" maxlength="20" value="%s" required></label>
+  <label>职级<input name="title" maxlength="30" value="%s"></label>
+  <label>状态<select name="work_status"><option>在岗</option><option %s>休假</option><option %s>离职</option></select></label>
+  <label>岗位<select name="role"><option value="clerk">店员</option><option value="admin" %s>管理员</option></select></label>
+  <label>排班权限<select name="perm"><option value="0">无</option><option value="1" %s>有</option></select></label>
+  <label>新密码<input name="password" type="password" minlength="6" placeholder="留空不修改" autocomplete="new-password"></label>
+  <div class="row"><button>保存</button><a href="ad_staff">取消</a></div>
+</form></section>
+
+<!-- new_staff -->
+<section class="panel"><h2>新增员工</h2>
+<form method="post" class="fields">
+  <input type="hidden" name="action" value="add">
+  <label>姓名<input name="new_name" maxlength="40" required></label>
+  <label>岗位<select name="role"><option value="clerk">店员</option><option value="admin">管理员</option></select></label>
+  <label>分区<select name="zone_id"><option value="0">未分配</option>
+
+<!-- new_staff_end -->
+  </select></label>
+  <label>职级<input name="title" maxlength="30" value="店员"></label>
+  <label>电话<input name="phone" type="tel" pattern="[0-9]+" maxlength="20" required></label>
+  <label>排班权限<select name="perm"><option value="0">无</option><option value="1">有</option></select></label>
+  <label>密码<input name="password" type="password" minlength="6" placeholder="留空默认 123456" autocomplete="new-password"></label>
+  <button>新增员工</button>
+</form></section>
+
+<!-- cancel_shift -->
+<form method="post"><input type="hidden" name="action" value="cancel"><button class="danger" name="shift_id" value="%s">取消排班</button></form>
+
+<!-- shift_date -->
+<form method="get" class="row"><input aria-label="排班日期" type="date" name="date" value="%s" required><button>查看</button></form>
+
+<!-- new_shift -->
+<section class="panel"><h2>新增排班</h2>
+<form method="post" class="fields">
+  <input type="hidden" name="action" value="add">
+  <label>员工<select name="staff_id" required>
+
+<!-- new_shift_end -->
+  </select></label>
+  <label>日期<input type="date" name="date" value="%s" required></label>
+  <label>班次<select name="period"><option>早班</option><option>晚班</option></select></label>
+  <button>确认排班</button>
+</form></section>

@@ -1,0 +1,53 @@
+<!-- head -->
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <base href="%s/">
+  <title>%s · 云仓优选库存系统</title>
+  <link rel="icon" href="static/mark.svg">
+  <link rel="stylesheet" href="%s/static/style.css?v=%s">
+  <script defer src="static/app.js?v=%s"></script>
+</head>
+<body class="%s">
+<header class="top">
+  <div class="bar">
+    <a class="brand" href="./"><img src="static/mark.svg" width="40" height="40" alt="">云仓优选</a>
+    <nav aria-label="主要导航">
+
+<!-- nav -->
+<a %s href="%s%s"><svg aria-hidden="true"><use href="static/icons.svg#%s"/></svg>%s</a>
+
+<!-- account -->
+<span class="who"><svg aria-hidden="true"><use href="static/icons.svg#user"/></svg><small>%s</small> %s</span>
+<a href="logout">退出</a>
+
+<!-- guest -->
+<a class="login-link" href="login"><svg aria-hidden="true"><use href="static/icons.svg#user"/></svg>登录</a>
+<a class="btn" href="reg">注册</a>
+
+<!-- repair -->
+</nav>
+<details class="repair"><summary>库存对账</summary>
+  <form method="post" action="ad_fix_stock"><p>根据未结单据重新计算所有库位的预留量。</p><button class="danger">确认重算</button></form>
+</details>
+</aside>
+
+<!-- title -->
+<div class="page-title"><h1>%s</h1><time>%s</time></div>
+
+<!-- table -->
+<section class="panel"><h2>%s</h2>
+<div class="scroll"><table><thead><tr>
+
+<!-- empty -->
+<tr><td class="empty" colspan="%u">%s</td></tr>
+
+<!-- missing -->
+<section class="panel blank"><img src="static/goods/parcel.svg" alt=""><h2>404 · 找不到这个页面</h2><p>%s</p><a class="btn" href="./">回首页</a></section>
+
+<!-- footer -->
+</main></div>
+<footer><span>云仓优选 · 门店自提</span><a href="./">返回首页</a></footer>
+</body></html>

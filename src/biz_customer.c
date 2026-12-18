@@ -1,389 +1,145 @@
-/* biz_customer.c —— 顾客端页面
- * 流程: 在线预订锁库存 -> 到店提货登记 -> 前台结算 */
-#include "common.h"
 #include "biz.h"
-#include "render.h"
-#include "form.h"
-#include "db.h"
 
-#include <ctype.h>
+static void product_card(Req *r, MYSQL_ROW row) {
+    int limit = atoi(row[6]);
+    const char *stock = !limit ? "sold" : atoi(row[5]) <= atoi(row[7]) ? "low" : "ready";
+    html(r, VIEW_product, row[0], h(row[1]), stock, limit ? "可用 " : "已售罄", limit ? row[5] : "",
+         h(row[4]), h(row[1]), h(row[2]), row[3]);
+    if (!limit) html(r, "<button disabled>暂时缺货</button>");
+    else if (!eq(r->role, "customer")) html(r, VIEW_sign_in, row[0], h(row[1]));
+    else html(r, VIEW_reserve, h(row[1]), h(row[1]), row[3], row[0], limit, limit,
+              date_at(60, "%Y-%m-%dT%H:%M"), date_at(7200, "%Y-%m-%dT%H:%M"));
+    html(r, "</div></article>");
+}
 
-/* ------------------------------------------------ 小工具 ------------------ */
+void pg_home(Req *r) {
+    const char *kw = field(r, "kw");
+    int zone = number(r, "zone", 0);
+    page(r, "商品目录");
+    html(r, VIEW_hero, h(kw), zone, h(kw), zone ? "false" : "true");
+    MYSQL_RES *res = db_q("SELECT zone_id,name FROM zone ORDER BY zone_id");
+    MYSQL_ROW row;
+    if (res) {
+        while ((row = mysql_fetch_row(res)))
+            html(r, VIEW_category, row[0], zone == atoi(row[0]) ? "true" : "false", h(row[1]));
+        mysql_free_result(res);
+    }
+    /* 可用量是启用库位合计，但每单不拆库位，输入上限取单个库位最大可用量。 */
+    const char *like = esc(kw);
+    res = db_q("SELECT p.product_id,p.name,p.spec,p.price,z.name,"
+        "SUM(IF(k.active,s.qty-s.reserved,0)),LEAST(999,MAX(IF(k.active,s.qty-s.reserved,0))),p.warn_qty "
+        "FROM product p JOIN zone z USING(zone_id) LEFT JOIN stock s USING(product_id) "
+        "LEFT JOIN slot k ON k.slot_id=s.slot_id WHERE (%d=0 OR p.zone_id=%d) "
+        "AND (p.name LIKE '%%%s%%' OR p.spec LIKE '%%%s%%') "
+        "GROUP BY p.product_id,p.name,p.spec,p.price,z.name,p.warn_qty ORDER BY p.product_id", zone, zone, like, like);
+    html(r, VIEW_results, res ? (unsigned long long)mysql_num_rows(res) : 0);
+    if (!res) html(r, "<p>查询失败，请稍后再试</p>");
+    else {
+        if (!mysql_num_rows(res)) html(r, VIEW_no_products);
+        while ((row = mysql_fetch_row(res))) product_card(r, row);
+        mysql_free_result(res);
+    }
+    html(r, "</section>");
+}
 
-/* 校验并规范化时间输入: 支持 "YYYY-MM-DDTHH:MM" 与 "YYYY-MM-DD HH:MM:SS" */
-static int valid_dt(const char *in, char *out, size_t n)
-{
-    int y, mo, d, h, mi, s = 0;
-    char sep = ' ';
-    if (sscanf(in, "%4d-%2d-%2d%c%2d:%2d:%2d", &y, &mo, &d, &sep, &h, &mi, &s) < 6)
-        return 0;
-    if (y < 2000 || y > 2100 || mo < 1 || mo > 12 || d < 1 || d > 31 ||
-        h < 0 || h > 23 || mi < 0 || mi > 59)
-        return 0;
-    snprintf(out, n, "%04d-%02d-%02d %02d:%02d:00", y, mo, d, h, mi);
+void pg_reg(Req *r) {
+    if (!r->post) {
+        page(r, "注册");
+        html(r, VIEW_register);
+        return;
+    }
+    const char *name = field(r, "name"), *phone = field(r, "phone"), *pwd = field(r, "password");
+    if (!*name || !phone_ok(phone) || strlen(pwd) < 6) {
+        go(r, "/reg", "请完整填写(手机号须11位数字且以1开头,密码至少6位)");
+        return;
+    }
+    if (db_x("INSERT INTO customer(name,phone,gender,pwd_hash) VALUES('%s','%s','%s',%s)",
+             esc(name), esc(phone), esc(field(r, "gender")), pwd_sql(pwd)) != 1) {
+        MYSQL_RES *dup = db_q("SELECT 1 FROM customer WHERE phone='%s'", esc(phone));
+        go(r, "/reg", dup && mysql_num_rows(dup) ? "该手机号已注册,请直接登录" : "注册失败,请重试");
+        if (dup) mysql_free_result(dup);
+        return;
+    }
+    session_start(r, db_id(), name, "customer", "注册成功,欢迎光临,可先挑选商品预订");
+}
+
+void pg_login(Req *r) {
+    if (!r->post) {
+        page(r, "登录");
+        html(r, VIEW_login);
+        return;
+    }
+    const char *acc = field(r, "account"), *pwd = pwd_sql(field(r, "password"));
+    int staff = eq(field(r, "as"), "staff");
+    if (staff && !digits(acc)) { go(r, "/login", "工号须为纯数字"); return; }
+    MYSQL_RES *res = staff
+        ? db_q("SELECT staff_id,name,role FROM staff WHERE staff_id=%d AND pwd_hash=%s AND work_status<>'离职'",
+               number(r, "account", 0), pwd)
+        : db_q("SELECT customer_id,name,'customer' FROM customer WHERE phone='%s' AND pwd_hash=%s", esc(acc), pwd);
+    if (!res) { go(r, "/login", "系统繁忙,请稍后再试"); return; }
+    MYSQL_ROW row = mysql_fetch_row(res);
+    if (row) session_start(r, atoi(row[0]), row[1], row[2], staff ? "" : "登录成功,欢迎回来");
+    else go(r, "/login", staff ? "工号或密码错误,或账号已离职" : "账号或密码错误");
+    mysql_free_result(res);
+}
+
+/* 表单使用 T 分隔，兼容 YYYY-MM-DD HH:MM:SS；预约精确到分钟。 */
+static int appointment(const char *input, char out[20]) {
+    size_t len = strlen(input);
+    if ((len != 16 && len != 19) || (input[10] != 'T' && input[10] != ' ')) return 0;
+    if (len == 19 && (input[16] != ':' || !digits(input+17) || atoi(input+17) >= 60)) return 0;
+    snprintf(out, 20, "%.16s", input);
+    out[10] = 0;
+    if (!valid_date(out) || !valid_time(out+11)) return 0;
+    out[10] = ' ';
     return 1;
 }
 
-/* ================================================ 首页商品目录 ============ */
-void pg_home(int fd, Req *r, Session *s)
-{
-    const char *kw   = q(r, "kw");
-    long zone_id     = num_or(q(r, "zone"), 0);
-    const char *B    = g_cfg.base;
-    int is_customer  = strcmp(s->role, "customer") == 0;
-
-    /* 预计到店时间默认 2 小时后(datetime-local 格式) */
-    char dft_time[32];
-    time_t t = time(NULL) + 7200;
-    strftime(dft_time, sizeof dft_time, "%Y-%m-%dT%H:%M", localtime(&t));
-
-    SB b; sb_init(&b);
-    sb_addf(&b,
-        "<div class=card><h2>在线预订</h2>"
-        "<p>先预订锁库存,到店核验后取货,前台结算离店。</p>"
-        "<form method=get class=row>"
-        "<input name=kw placeholder=搜索商品 value=\"%s\">"
-        "<select name=zone><option value=0>全部分区</option>", h(kw));
-    MYSQL_RES *zs = db_q("SELECT zone_id, name FROM zone ORDER BY zone_id");
-    if (zs) {
-        for (MYSQL_ROW z = mysql_fetch_row(zs); z; z = mysql_fetch_row(zs))
-            sb_addf(&b, "<option value=%s%s>%s</option>", z[0],
-                    zone_id == atoi(z[0]) ? " selected" : "", h(z[1]));
-        mysql_free_result(zs);
+void pg_reserve(Req *r) {
+    int pid = number(r, "product_id", 0), qty = number(r, "qty", 0);
+    char dt[20];
+    if (!pid || !qty || qty > 999 || !appointment(field(r, "expect_time"), dt)) {
+        go(r, "/", "参数不完整,请重新填写");
+        return;
     }
-    sb_addf(&b, "</select><button>筛选</button></form></div><div class=card>");
-
-    /* 商品目录 */
-    char where[300] = "WHERE 1=1";
-    if (kw[0])
-        snprintf(where + strlen(where), sizeof where - strlen(where),
-                 " AND p.name LIKE '%%%s%%'", esc(kw));
-    if (zone_id > 0)
-        snprintf(where + strlen(where), sizeof where - strlen(where),
-                 " AND p.zone_id=%ld", zone_id);
-    sb_addf(&b,
-        "<table><tr><th>商品</th><th>分区</th><th>单价</th><th>可用</th><th width=340>操作</th></tr>");
-    MYSQL_RES *res = db_q(
-        "SELECT p.product_id, p.name, p.spec, p.price, z.name, "
-        "       COALESCE(SUM(s.qty - s.reserved), 0) "
-        "FROM product p JOIN zone z ON z.zone_id = p.zone_id "
-        "LEFT JOIN stock s ON s.product_id = p.product_id "
-        "%s GROUP BY p.product_id, p.name, p.spec, p.price, z.name "
-        "ORDER BY p.product_id", where);
-    if (!res) {
-        sb_addf(&b, "<tr><td colspan=5>查询失败:%s</td></tr>", h(db_err()));
-    } else {
-        for (MYSQL_ROW row = mysql_fetch_row(res); row; row = mysql_fetch_row(res)) {
-            long avail = num_or(row[5], 0);
-            sb_addf(&b, "<tr><td><b>%s</b> <small>%s</small></td><td>%s</td>"
-                        "<td>¥%.2f</td><td>%s</td>",
-                    h(row[1]), h(row[2]), h(row[4]), atof(row[3]),
-                    avail > 0 ? row[5] : "<b class=warn>缺货</b>");
-            if (!is_customer) {
-                sb_addf(&b, "<td><a href=\"%s/login\">登录后预订</a></td></tr>", B);
-            } else if (avail <= 0) {
-                sb_addf(&b, "<td class=muted>暂时缺货</td></tr>");
-            } else {
-                sb_addf(&b,
-                    "<td><form method=post action=\"%s/reserve\" class=row>"
-                    "<input type=hidden name=product_id value=%s>"
-                    "<input name=qty type=number value=1 min=1 max=%s style=\"width:70px\">"
-                    "<input name=expect_time type=datetime-local value=%s required>"
-                    "<button>预订</button></form></td></tr>",
-                    B, row[0], row[5], dft_time);
-            }
-        }
-        mysql_free_result(res);
+    if (strcmp(dt, date_at(0, "%Y-%m-%d %H:%M")) <= 0) {
+        go(r, "/", "预计到店时间须晚于当前时间");
+        return;
     }
-    sb_addf(&b, "</table></div>");
-    page(fd, r, s, "商品目录", b.p);
-    sb_free(&b);
+    int slot = begin() ? reserve_slot(pid, qty) : 0;
+    int ok = slot && db_x("INSERT INTO reservation(customer_id,product_id,slot_id,qty,expect_time) "
+        "VALUES(%d,%d,%d,%d,'%s')", r->id, pid, slot, qty, dt) == 1;
+    if (!finish(ok)) { go(r, "/", slot ? "预订失败,请重试" : "库存不足,预订失败"); return; }
+    go(r, "/my", "预订成功,库存已预留,请按时到店");
 }
 
-/* ================================================ 注册 / 登录 / 退出 ====== */
-void pg_reg(int fd, Req *r, Session *s)
-{
-    const char *B = g_cfg.base;
-    if (strcmp(r->method, "POST") == 0) {                                   /* POST 提交 */
-        const char *name  = fp(r, "name");
-        const char *phone = fp(r, "phone");
-        const char *gender= fp(r, "gender");
-        const char *pwd   = fp(r, "password");
-        if (!name[0] || !phone_ok(phone) || strlen(pwd) < 6) {
-            char loc[160];
-            snprintf(loc, sizeof loc, "%s/reg?msg=%s", B,
-                     urlenc("请完整填写(手机号须11位数字且以1开头,密码至少6位)"));
-            redirect(fd, loc, NULL);
-            return;
-        }
-        char *dup = db_one("SELECT customer_id FROM customer WHERE phone='%s'", esc(phone));
-        long long cid = (dup && dup[0]) ? 0
-            : db_ins("INSERT INTO customer (name, phone, gender, pwd_hash) "
-                     "VALUES ('%s','%s','%s',%s)",
-                     esc(name), esc(phone), esc(gender), pwd_sql(pwd));
-        if (cid > 0) {
-            char loc[128];
-            snprintf(loc, sizeof loc, "%s/?msg=%s", B,
-                     urlenc("注册成功,欢迎光临,可先挑选商品预订"));
-            sess_login(fd, "customer", (int)cid, name, loc);
-            return;
-        }
-        goto_msg(fd, "/reg", dup && dup[0] ? "该手机号已注册,请直接登录" : "注册失败,请重试");
-        return;
-    }
-
-    SB b; sb_init(&b);
-    sb_addf(&b,
-        "<div class=\"card narrow\"><h2>顾客注册</h2>"
-        "<form method=post><p><label>姓名</label><input name=name required></p>"
-        "<p><label>手机号</label><input name=phone type=tel inputmode=numeric "
-        "maxlength=11 pattern=\"1[0-9]{10}\" title=\"请输入11位数字手机号,以1开头\" "
-        "placeholder=\"11位手机号,以1开头\" required></p>"
-        "<p><label>性别</label><select name=gender><option>男</option>"
-        "<option>女</option><option>其他</option></select></p>"
-        "<p><label>密码</label><input name=password type=password required></p>"
-        "<button>注册并登录</button> <a href=\"%s/login\">已有账号去登录</a></form></div>", B);
-    page(fd, r, s, "注册", b.p);
-    sb_free(&b);
+static void cancel_button(Req *r, MYSQL_ROW row) {
+    if (eq(row[5], "预订中")) html(r, VIEW_cancel, row[0]);
+    else html(r, "—");
 }
 
-void pg_login(int fd, Req *r, Session *s)
-{
-    const char *B = g_cfg.base;
-    if (strcmp(r->method, "POST") == 0) {                                /* POST 提交 */
-        const char *acc = fp(r, "account");
-        const char *pwd = fp(r, "password");
-        int as_staff    = strcmp(fp(r, "as"), "staff") == 0;
-
-        if (as_staff) {
-            /* 工号必须为纯数字("2xyz" 之类拒绝, 不做宽松前缀解析) */
-            if (!form_digits(acc)) {
-                goto_msg(fd, "/login", "工号须为纯数字");
-                return;
-            }
-            MYSQL_RES *res = db_q(
-                "SELECT staff_id, name, role FROM staff WHERE staff_id=%ld "
-                "AND pwd_hash=%s AND work_status <> '离职'",
-                num_or(acc, 0), pwd_sql(pwd));
-            if (!res) {
-                /* 数据库故障与密码错误必须区分, 否则掩盖基础设施问题 */
-                goto_msg(fd, "/login", "系统繁忙,请稍后再试");
-                return;
-            }
-            MYSQL_ROW row = mysql_fetch_row(res);
-            if (row) {
-                int    is_admin = strcmp(row[2], "admin") == 0;
-                sess_login(fd, is_admin ? "admin" : "clerk",
-                           atoi(row[0]), row[1], is_admin ? "/admin" : "/clerk");
-                mysql_free_result(res);
-                return;
-            }
-            mysql_free_result(res);
-            goto_msg(fd, "/login", "工号或密码错误,或账号已离职");
-            return;
-        }
-
-        MYSQL_RES *res = db_q(
-            "SELECT customer_id, name FROM customer "
-            "WHERE phone='%s' AND pwd_hash=%s",
-            esc(acc), pwd_sql(pwd));
-        if (!res) {
-            goto_msg(fd, "/login", "系统繁忙,请稍后再试");
-            return;
-        }
-        MYSQL_ROW row = mysql_fetch_row(res);
-        if (row) {
-            char loc[128];
-            snprintf(loc, sizeof loc, "%s/?msg=%s", B, urlenc("登录成功,欢迎回来"));
-            sess_login(fd, "customer", atoi(row[0]), row[1], loc);
-            mysql_free_result(res);
-            return;
-        }
-        mysql_free_result(res);
-        goto_msg(fd, "/login", "账号或密码错误");
-        return;
-    }
-
-    SB b; sb_init(&b);
-    sb_addf(&b,
-        "<div class=\"card narrow\"><h2>登录</h2>"
-        "<form method=post>"
-        "<p><label>身份</label>"
-        "<label><input type=radio name=as value=customer checked>顾客</label> "
-        "<label><input type=radio name=as value=staff>员工(工号)</label></p>"
-        "<p><label>账号</label><input name=account type=tel inputmode=numeric "
-        "maxlength=11 placeholder=顾客填11位手机号 required></p>"
-        "<p><label>密码</label><input name=password type=password required></p>"
-        "<button>登录</button> <a href=\"%s/reg\">没有账号去注册</a></form>"
-        "<p class=muted>初始账号:顾客手机号 13800000001/123456;"
-        "店员 工号2/clerk123;管理员 工号1/admin123</p></div>", B);
-    page(fd, r, s, "登录", b.p);
-    sb_free(&b);
+void pg_my(Req *r) {
+    page(r, "我的订单");
+    table(r, "我的预订", "单号|商品|数量|预占库位|预计到店|状态",
+        db_q("SELECT reservation_id,p.name,qty,k.code,expect_time,status FROM reservation "
+             "JOIN product p USING(product_id) LEFT JOIN slot k USING(slot_id) "
+             "WHERE customer_id=%d ORDER BY reservation_id DESC LIMIT 50", r->id), cancel_button);
+    table(r, "我的提货单", "单号|商品|数量|取货台|单价|金额|状态",
+        db_q("SELECT visit_id,p.name,qty,k.code,CONCAT('¥',unit_price),CONCAT('¥',IF(status='进行中',qty*unit_price,amount)),status "
+             "FROM visit JOIN product p USING(product_id) LEFT JOIN slot k USING(slot_id) "
+             "WHERE customer_id=%d ORDER BY visit_id DESC LIMIT 50", r->id), NULL);
+    html(r, VIEW_continue);
 }
 
-void pg_logout(int fd, Req *r, Session *s)
-{
-    (void)s;
-    sess_logout(fd, r);
+void pg_cancel(Req *r) {
+    int ok = begin() && finish(close_order(0, number(r, "rid", 0), r->id));
+    go(r, "/my", ok ? "已取消,预留库存已释放" : "预订不存在或状态不允许取消");
 }
 
-/* ================================================ 提交预订 ================ */
-void pg_reserve(int fd, Req *r, Session *s)
-{
-    if (strcmp(s->role, "customer") != 0) { goto_msg(fd, "/login", "请先以顾客身份登录"); return; }
-    long product_id = num_or(fp(r, "product_id"), 0);
-    long qty        = num_or(fp(r, "qty"), 0);
-    char dt[32], now[32];
-    if (product_id <= 0 || qty < 1 || qty > 999 || !valid_dt(fp(r, "expect_time"), dt, sizeof dt)) {
-        goto_msg(fd, "/", "参数不完整,请重新填写");
-        return;
-    }
-    /* 预计到店时间必须晚于当前(过去的时间是非法输入, 不允许依赖过期任务兜底) */
-    fmt_now(now, sizeof now);
-    if (strcmp(dt, now) <= 0) {
-        goto_msg(fd, "/", "预计到店时间须晚于当前时间");
-        return;
-    }
-    db_tx_begin();
-    int sid = stock_pick((int)product_id, (int)qty);
-    if (sid < 0 || !stock_reserve(sid, (int)qty)) {
-        db_tx_rollback();
-        goto_msg(fd, "/", "库存不足,预订失败");
-        return;
-    }
-    long long rid = db_ins(
-        "INSERT INTO reservation (customer_id, product_id, slot_id, qty, expect_time) "
-        "VALUES (%d, %ld, (SELECT slot_id FROM stock WHERE stock_id=%d), %ld, '%s')",
-        s->ref_id, product_id, sid, qty, dt);
-    if (rid <= 0) {
-        db_tx_rollback();
-        goto_msg(fd, "/", "预订失败,请重试");
-        return;
-    }
-    db_tx_commit();
-    goto_msg(fd, "/my", "预订成功,库存已预留,请按时到店");
-}
-
-/* ================================================ 我的预订与提货单 ======== */
-void pg_my(int fd, Req *r, Session *s)
-{
-    if (strcmp(s->role, "customer") != 0) { goto_msg(fd, "/login", "请先以顾客身份登录"); return; }
-    const char *B = g_cfg.base;
-    SB b; sb_init(&b);
-
-    /* 预订记录 */
-    sb_addf(&b, "<div class=card><h2>我的预订</h2><table>"
-                "<tr><th>单号</th><th>商品</th><th>数量</th><th>预占库位</th>"
-                "<th>预计到店</th><th>状态</th><th>操作</th></tr>");
-    MYSQL_RES *res = db_q(
-        "SELECT v.reservation_id, p.name, v.qty, k.code, v.expect_time, v.status "
-        "FROM reservation v JOIN product p ON p.product_id = v.product_id "
-        "LEFT JOIN slot k ON k.slot_id = v.slot_id "
-        "WHERE v.customer_id=%d ORDER BY v.reservation_id DESC LIMIT 50", s->ref_id);
-    if (res) {
-        for (MYSQL_ROW row = mysql_fetch_row(res); row; row = mysql_fetch_row(res)) {
-            int active = strcmp(row[5], "预订中") == 0;
-            sb_addf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
-                        "<td>%s</td><td>%s</td><td>",
-                    row[0], h(row[1]), row[2], row[3] ? row[3] : "-", row[4],
-                    active ? "<b class=ok>预订中</b>" : row[5]);
-            if (active)
-                sb_addf(&b, "<form method=post action=\"%s/cancel\" class=row>"
-                            "<input type=hidden name=rid value=%s>"
-                            "<button class=del>取消</button></form>", B, row[0]);
-            else sb_addf(&b, "-");
-            sb_addf(&b, "</td></tr>");
-        }
-        mysql_free_result(res);
-    }
-    sb_addf(&b, "</table></div>");
-
-    /* 提货单记录 */
-    sb_addf(&b, "<div class=card><h2>我的提货单</h2><table>"
-                "<tr><th>单号</th><th>商品</th><th>数量</th><th>取货台</th>"
-                "<th>单价</th><th>金额</th><th>状态</th></tr>");
-    res = db_q(
-        "SELECT w.visit_id, p.name, w.qty, k.code, w.unit_price, w.amount, w.status "
-        "FROM visit w JOIN product p ON p.product_id = w.product_id "
-        "LEFT JOIN slot k ON k.slot_id = w.slot_id "
-        "WHERE w.customer_id=%d ORDER BY w.visit_id DESC LIMIT 50", s->ref_id);
-    if (res) {
-        for (MYSQL_ROW row = mysql_fetch_row(res); row; row = mysql_fetch_row(res))
-            sb_addf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
-                        "<td>¥%.2f</td><td>¥%.2f</td><td>%s</td></tr>",
-                    row[0], h(row[1]), row[2], row[3] ? row[3] : "-",
-                    atof(row[4]), atof(row[5]),
-                    strcmp(row[6], "已结算") == 0 ? "已结算 ✓" : row[6]);
-        mysql_free_result(res);
-    }
-    sb_addf(&b, "</table><p><a class=btn href=\"%s/\">继续选购</a> "
-                "<a class=btn href=\"%s/arrive\">到店登记</a></p></div>", B, B);
-    page(fd, r, s, "我的订单", b.p);
-    sb_free(&b);
-}
-
-/* ================================================ 取消预订 ================ */
-void pg_cancel(int fd, Req *r, Session *s)
-{
-    if (strcmp(s->role, "customer") != 0) { goto_msg(fd, "/login", "请先登录"); return; }
-    long rid = num_or(fp(r, "rid"), 0);
-    db_tx_begin();
-    MYSQL_RES *res = db_q(
-        "SELECT product_id, slot_id, qty FROM reservation "
-        "WHERE reservation_id=%ld AND customer_id=%d AND status='预订中' FOR UPDATE",
-        rid, s->ref_id);
-    MYSQL_ROW row = res ? mysql_fetch_row(res) : NULL;
-    if (!row) {
-        if (res) mysql_free_result(res);
-        db_tx_rollback();
-        goto_msg(fd, "/my", "预订不存在或状态不允许取消");
-        return;
-    }
-    int pid = atoi(row[0]), slt = row[1] ? atoi(row[1]) : 0, qty = atoi(row[2]);
-    mysql_free_result(res);
-    if (slt > 0) {
-        int sid = stock_id_of(pid, slt);
-        if (sid > 0 && !stock_release(sid, qty)) {
-            db_tx_rollback();
-            goto_msg(fd, "/my", "释放预留失败,请联系店员");
-            return;
-        }
-    }
-    db_x("UPDATE reservation SET status='已取消' WHERE reservation_id=%ld", rid);
-    db_tx_commit();
-    goto_msg(fd, "/my", "已取消,预留库存已释放");
-}
-
-/* ================================================ 到店登记(现场提货) ===== */
-void pg_arrive(int fd, Req *r, Session *s)
-{
-    if (strcmp(s->role, "customer") != 0) { goto_msg(fd, "/login", "请先以顾客身份登录"); return; }
-    const char *B = g_cfg.base;
-    if (strcmp(r->method, "POST") == 0) {                             /* POST */
-        long product_id = num_or(fp(r, "product_id"), 0);
-        long qty        = num_or(fp(r, "qty"), 0);
-        if (product_id <= 0 || qty < 1 || qty > 999) {
-            goto_msg(fd, "/arrive", "请正确填写商品与数量");
-            return;
-        }
-        char err[128];
-        long long vid = visit_create(s->ref_id, (int)product_id, (int)qty, 0, 0,
-                                     err, sizeof err);
-        if (vid > 0) goto_msg(fd, "/my", "登记成功,请前往取货台取货,再到前台结算");
-        else goto_msg(fd, "/arrive", err);
-        return;
-    }
-
-    SB b; sb_init(&b);
-    sb_addf(&b,
-        "<div class=\"card narrow\"><h2>到店登记(未预订直接购买)</h2>"
-        "<p class=muted>登记人:%s(以账号档案为准)。到店后自动按可用库存分配取货台。</p>"
-        "<form method=post>"
-        "<p><label>商品</label><select name=product_id>", h(s->name));
-    sb_product_options(&b, 0);
-    sb_addf(&b, "</select></p>"
-        "<p><label>数量</label><input name=qty type=number value=1 min=1 max=999></p>"
-        "<button>登记提货单</button> <a href=\"%s/my\">返回我的订单</a></form></div>", B);
-    page(fd, r, s, "到店登记", b.p);
-    sb_free(&b);
+void pg_arrive(Req *r) {
+    if (r->post) { walk_in(r, 0); return; }
+    page(r, "到店登记");
+    html(r, VIEW_arrive, h(r->name));
+    products(r, 0);
+    html(r, VIEW_quantity VIEW_arrive_end);
 }

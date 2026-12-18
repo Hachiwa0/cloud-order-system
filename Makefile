@@ -25,14 +25,20 @@ all: $(BIN)
 build:
 	mkdir -p build bin
 
-build/build_id.c: | build
+.PHONY: FORCE
+build/build_id.c: FORCE | build
 	printf '/* 自动生成, 勿手改; 每次构建重写以强制重编 */\nconst char *BUILD_ID = "%s-%s";\n' '$(GIT_ID)' '$(BUILDSTAMP)' > $@
 
 build/build_id.o: build/build_id.c | build
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/%.o: src/%.c | build
-	$(CC) $(CFLAGS) $(MYSQLCF) -c $< -o $@
+build/views.h: views/embed.awk $(wildcard views/*.html) | build
+	awk -f $^ > $@
+
+.DELETE_ON_ERROR:
+
+build/%.o: src/%.c $(wildcard src/*.h) build/views.h | build
+	$(CC) $(CFLAGS) -Ibuild $(MYSQLCF) -c $< -o $@
 
 $(BIN): $(OBJ) build/build_id.o
 	$(CC) -o $@ $(OBJ) build/build_id.o $(MYSQLLB) -lpthread

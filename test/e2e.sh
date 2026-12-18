@@ -24,7 +24,7 @@ DB_USER="${DB_USER:-cloudmart}"
 DB_PASS="${DB_PASS:-CHANGE_ME_DB_PASSWORD}"
 DB_NAME="${DB_NAME:-cloudmart}"
 export MYSQL_PWD="$DB_PASS"
-DB_LOCAL=(mysql --default-character-set=utf8mb4 -h"$DB_HOST" -u"$DB_USER" "$DB_NAME" -N)
+DB_LOCAL=(mysql --default-character-set=utf8mb4 -h"$DB_HOST" -P"${DB_PORT:-3306}" -u"$DB_USER" "$DB_NAME" -N)
 
 qs() {
   # 本地跑查本机库; BASE 是 https 公网地址时经 SSH 查生产库

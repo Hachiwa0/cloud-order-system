@@ -1,0 +1,25 @@
+<!-- verify -->
+<form class="row" method="post" action="cl_verify">
+  <input type="hidden" name="rid" value="%s">
+  <select name="slot_id" aria-label="分配库位" required>
+
+<!-- payment -->
+<form class="row" method="post" action="cl_settle" data-confirm="已核对商品和付款方式，确认收款？">
+  <input type="hidden" name="vid" value="%s">
+  <select name="method" aria-label="支付方式"><option>现金</option><option>会员余额</option></select>
+  <button>收款</button>
+</form>
+
+<!-- walk_in -->
+<section class="panel"><h2>顾客现场登记</h2>
+<p>适用于未预订的顾客。已有会员按手机号关联，不重复建档。</p>
+<form method="post" action="cl_walkin" class="fields">
+  <label>姓名<input name="name" maxlength="40" required></label>
+  <label>手机号<input name="phone" type="tel" inputmode="numeric" maxlength="11" pattern="1[0-9]{10}" placeholder="11 位手机号，以 1 开头" required></label>
+  <label>性别<select name="gender"><option>男</option><option>女</option><option>其他</option></select></label>
+  <label class="wide">商品<select name="product_id" required>
+
+<!-- lookup -->
+<form class="row panel lookup" method="get" role="search">
+  <input type="search" name="kw" aria-label="查询顾客" placeholder="%s" value="%s" maxlength="80" required><button>查询</button>
+</form>

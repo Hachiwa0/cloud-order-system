@@ -1,0 +1,41 @@
+<!-- metrics -->
+<div class="metrics">
+  <a href="ad_report"><svg aria-hidden="true"><use href="static/icons.svg#coin"/></svg>今日营收<strong>¥%s</strong></a>
+  <a href="ad_report"><svg aria-hidden="true"><use href="static/icons.svg#receipt"/></svg>今日订单<strong>%s</strong></a>
+  <a href="clerk"><svg aria-hidden="true"><use href="static/icons.svg#box"/></svg>进行中提货单<strong>%s</strong></a>
+  <a href="clerk"><svg aria-hidden="true"><use href="static/icons.svg#clock"/></svg>待核验预订<strong>%s</strong></a>
+</div>
+
+<!-- chart -->
+<section class="panel chart">
+  <h2>近 7 日营收 <a href="ad_report">查看报表 →</a></h2>
+  <div class="bars" aria-label="每日营收（元）">
+
+<!-- bar -->
+<div class="bar-day" title="%d 笔订单"><span>%.2f</span><i style="--height:%.2fpx"></i><small>%s</small></div>
+
+<!-- recharge -->
+<section class="panel"><h2>会员充值</h2>
+<p>充值计入会员余额，不计入销售营收。</p>
+<form method="post" action="ad_recharge" class="fields" data-confirm="已核对顾客和金额，确认充值？">
+  <label class="wide">顾客<select name="customer_id" required><option value="">选择充值顾客</option>
+
+<!-- recharge_end -->
+  </select></label>
+  <label>金额（元）<input name="amount" type="number" step="0.01" min="0.01" max="100000" required></label>
+  <button>确认充值</button>
+</form></section>
+
+<!-- report -->
+<form method="get" class="row report">
+  <label>起始日期<input type="date" name="from" value="%s" required></label>
+  <label>截止日期<input type="date" name="to" value="%s" required></label>
+  <label>分组<select name="by"><option value="day">按日期</option><option value="zone" %s>按分区</option><option value="staff" %s>按店员</option></select></label>
+  <button>统计</button>
+</form>
+
+<!-- total -->
+<div class="total">区间营收合计 <strong>¥%s</strong></div>
+
+<!-- hour -->
+<div class="hour"><span>%02d:00–%02d:59</span><span>%d 单</span><meter aria-label="相对订单数" min="0" max="%d" value="%d"></meter><strong>¥%.2f</strong></div>

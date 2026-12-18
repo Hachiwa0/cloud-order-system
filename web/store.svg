@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 640 260" fill="none" stroke="#183f3a" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6">
+  <defs>
+    <g id="box">
+      <path fill="#ffc877" d="M0 8 23 0l21 7v23l-21 9-23-8Z"/>
+      <path fill="#e89650" d="M23 15 44 7v23l-21 9Z"/><path fill="#ffdda2" d="M0 8 23 0l21 7-21 8Z"/>
+      <path stroke="none" fill="#fff2cd" d="m9 12 21-8 6 2-21 8v8l-6-2Z"/><path d="m5 26 6 2" stroke-width="2"/>
+    </g>
+    <g id="wheel"><circle r="15" fill="#224740"/><circle r="8" fill="#fdf7de"/><circle r="2.3" fill="#ff9853"/></g>
+    <g id="sprig"><path fill="#31a178" d="M0 0q-23-6-27-27Q-7-29 0 0Z"/><path d="m-14-14 13 13"/></g>
+    <g id="fret"><path fill="#fffaf0" d="M0 0h30v8a15 13 0 0 1-30 0Z"/><path fill="#ff7c48" d="M30 0h30v8a15 13 0 0 1-30 0Z"/></g>
+    <g id="tree"><path d="M0 0v-52"/><path fill="#68bc79" d="M-4-22c-19 0-24-22-15-31-5-18 9-21 9-28 1-16 24-17 26 5 0 7 12 13 7 27 7 9 1 27-16 27Z"/><path d="M0-56V0m-10-45 10 10 11-11"/></g>
+  </defs>
+  <!-- 远景：树梢、路标与屋顶 -->
+  <circle fill="#ffcd5d" stroke="none" cx="481" cy="82" r="68"/>
+  <path fill="#b4e1ce" stroke="none" d="M35 211v-54h22v-31h28v14h21V95h31v22l20 1V87h25v20h24v33h21v-28h42v90h239V86h20V64h29v59h12V99h24v54h25v58Z"/>
+  <path d="M119 105v5m0 10v5m48-26v8m0 12v8m38 26v20m336-93v8m0 9v8m39 8v5m0 11v5" stroke="#79bcab" stroke-width="5"/>
+  <path fill="#fffef6" stroke="none" d="M18 76q-3-14 14-16c0-20 34-26 41-3 16-3 24 8 22 19Zm168-39q-1-11 12-12c6-19 27-17 32-3 16-1 20 8 19 15Zm331 18q1-13 17-12c5-28 42-25 46-1 16-5 24 4 23 13Z"/>
+  <path d="M92 31q8-1 12 6 6-10 15-9m7 20q6-2 10 5 4-7 11-8m424 25q5-1 8 5 5-8 12-7" stroke-width="2"/>
+  <path stroke="#569e8c" stroke-dasharray="3 7" d="M17 132c-8-35 74-30 64-7s-42-2-2-24c37-20 79 2 103-31"/>
+  <g transform="translate(184 52) rotate(10)"><path fill="#ff8050" d="M0 27Q-20 10-20-1a20 20 0 1 1 40 0Q20 10 0 27Z"/><circle cy="-2" r="7" fill="#fffcec"/></g>
+  <ellipse cx="339" cy="231" rx="289" ry="16" fill="#9fd5ba" stroke="none"/>
+  <path d="M33 223h559m10 0h18M15 223h8"/>
+  <use xlink:href="#tree" transform="translate(65 222) scale(.9)"/>
+  <use xlink:href="#tree" transform="translate(561 222) scale(1.38)"/>
+  <use xlink:href="#tree" transform="translate(604 222) scale(.78)"/>
+  <!-- 门店建筑与招牌 -->
+  <path fill="#71b89d" d="m482 61 54 23v138h-54Z"/>
+  <path fill="#fffae8" d="M248 63h239v159H248Z"/>
+  <path fill="#77c7a8" d="M243 59h247v16H243z"/>
+  <path fill="#368872" d="m490 59 51 23v15l-51-22Z"/>
+  <path d="M252 66h224" stroke="#c0efc5"/>
+  <path fill="#1b6a58" d="M280 59V34q0-10 10-10h154q10 0 10 10v25Z"/>
+  <path fill="#fff9e9" stroke="none" d="M296 49a6 6 0 0 1 2-11 8 8 0 0 1 16-1q10-1 8 8-1 5-7 5Z"/>
+  <text x="333" y="48" fill="#fff9e9" stroke="none" font-family="Arial,sans-serif" font-weight="900" font-size="15" letter-spacing="1">CLOUD MART</text>
+  <path fill="#3c8774" d="M501 116h24v55h-24Z"/><path d="m505 126 11-5m-11 12 15-7m-15 15 15-7" stroke="#78b59f"/>
+  <path fill="#ffc46a" d="M261 109h132v81H261Z"/>
+  <path fill="#b7e2d6" d="M266 116h122v66H266Z"/>
+  <path fill="#438677" d="M266 116h122v19H266ZM268 146h120v6H268Z"/>
+  <path d="M274 146v-12h12v12m5 0v-10h8v10m61 0v-13h12v13m5 0v-14h9v14" fill="#ff9264" stroke-width="2"/>
+  <!-- 取货柜台 -->
+  <path fill="#fff8dc" d="M310 181q1-21 18-22 22-2 25 22Z"/>
+  <path fill="#148970" d="M317 162v19h25v-19l-6-2v10h-13v-10Z"/>
+  <path fill="#ffc78f" d="M313 138q-6 0-6 6t6 6q4 14 18 13t17-15q8-3 4-9l-4-1q-1-17-17-17-18-1-18 17Z"/>
+  <path fill="#264b44" d="m313 140 4-7 1-8h23l5 15 5-4q4-21-22-21-23 0-20 22Z"/>
+  <path fill="#38b692" d="M309 130q-1-19 19-19 17 0 19 17Z"/>
+  <path fill="#ffcc59" d="M306 127q12-3 32-1 6 3-2 6h-30q-7-2 0-5Z"/>
+  <path d="M322 141v2m15-2v2m-12 8q4 4 8-1"/>
+  <path stroke="#ed8153" d="M317 148h3m18 0h3"/>
+  <use xlink:href="#box" transform="translate(346 153) scale(.8)"/>
+  <path fill="#fff4c9" d="M278 184v-16h22v16"/><path fill="#ffb445" d="M276 169v-7h26v7Z"/>
+  <path fill="#ff9560" d="M254 182h145v9H254Z"/>
+  <path d="M266 208h115m-103-8h57" stroke="#e3b97f"/>
+  <path fill="#469a89" d="M407 110h63v112h-63Z"/><path fill="#bde8df" d="M414 118h49v85h-49Z"/>
+  <path stroke="#f7fff8" stroke-width="5" d="m425 169 28-28m-29 47 30-30"/>
+  <path d="M421 161v16" stroke-width="4"/><path fill="#f9cc76" d="M399 216h80v7h-80Z"/>
+  <path fill="#23594c" opacity=".13" stroke="none" d="M250 98h236v31l-44-3-192 5Z"/>
+  <!-- 橘白条纹雨棚 -->
+  <path fill="#fff5db" d="M250 75h236l13 27H229Z"/>
+  <path fill="#ff7947" d="M250 75h26l-17 27h-30Zm52 0h26l-9 27h-30Zm52 0h27l-2 27h-30Zm53 0h26l6 27h-30Zm52 0h27l13 27h-30Z"/>
+  <g transform="translate(229 102)"><path fill="#ff7744" d="M0 0h30v8a15 13 0 0 1-30 0Z"/><use xlink:href="#fret" x="30"/><use xlink:href="#fret" x="90"/><use xlink:href="#fret" x="150"/><use xlink:href="#fret" x="210"/></g>
+  <path d="M246 96h9m48 0h10m47 0h10m52 0h9m47 0h9" stroke="#ffa263"/>
+  <!-- 路边盆栽和纸箱 -->
+  <g transform="translate(510 191)">
+    <use xlink:href="#sprig"/><use xlink:href="#sprig" transform="rotate(50) scale(1.25)"/><use xlink:href="#sprig" transform="rotate(98) scale(.84)"/>
+    <path fill="#f68a51" d="M-17 2h34l-5 30h-24Z"/><rect fill="#ffb764" x="-20" width="40" height="8" rx="2"/><path d="m-9 14 2 10" stroke="#ffdab0"/>
+  </g>
+  <use xlink:href="#box" transform="translate(222 185) scale(1.12)"/><use xlink:href="#box" transform="translate(266 198) scale(.94)"/>
+  <use xlink:href="#box" transform="translate(239 157) scale(.96)"/>
+  <!-- 自提小车 -->
+  <g transform="translate(74 125)">
+    <path fill="#244c43" d="M12 75h131v16H12Z"/>
+    <rect width="91" height="72" x="4" y="1" rx="9" fill="#fff9e7"/>
+    <rect x="10" y="7" width="79" height="59" rx="5" fill="#ffcf63" stroke-width="2"/>
+    <path fill="#ff7844" d="M95 21h23q8 0 12 7l16 26 8 3q7 3 7 10v18H95Z"/>
+    <path fill="#c9efe5" d="M104 30h14q4 0 6 4l12 20h-32Z"/><path d="m109 46 10-10m-3 13 9-9" stroke="#fffef8" stroke-width="4"/>
+    <path fill="#fffbdd" d="M151 68q-3-8 9-7v10h-7Z"/>
+    <path d="M104 63h9"/><path fill="#2eac8a" d="M1 72h95v13H1Z"/>
+    <rect fill="#ffe9b3" x="148" y="81" width="17" height="8" rx="3"/>
+    <use xlink:href="#wheel" x="29" y="91"/><use xlink:href="#wheel" x="124" y="91"/>
+    <path d="M20 33h10m-15 8h9m-2 7h11" stroke-width="2"/>
+    <path fill="#fffdf4" d="M37 45a8 8 0 0 1 4-15c2-14 22-15 25 0 13 0 13 16 2 17H39Z"/>
+    <path d="M47 36q6 8 12 0"/><path d="M-18 72H-7m-25 9h16"/>
+  </g>
+  <g transform="translate(368 205)">
+    <path d="M19 21c13 0 13-22 20-18s-2 27-19 22" fill="#ffc760"/>
+    <path fill="#fff7d9" d="M-6 23q-1-12 4-19l21-2q5 5 6 21Z"/>
+    <path fill="#ffc763" d="m-7-7 1-13 9 7q5-2 10 0l9-7 1 13q5 15-14 16Q-11 9-7-7Z"/>
+    <path d="M0-4v1m15-1v1M6 1l2 2 2-2M0 23v-6m17 6v-6" stroke-width="2"/>
+  </g>
+  <path stroke-width="2" d="M211 239h28m9 0h6m168-6h38m96 4h17M38 91v13m-6-6h12m552-84v12m-6-6h12"/>
+</svg>

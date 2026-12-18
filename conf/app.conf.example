@@ -2,6 +2,8 @@
 # 部署在 https://inventory.example.com/system 时: base=/system
 # 复制为 conf/app.conf 后按需修改(本地跑测试 base 留空)
 port=8088
+# 仅在本机演示时可取消下一行的注释；留空沿用原版监听全部地址。
+# bind=127.0.0.1
 db_host=127.0.0.1
 db_port=3306            # MySQL 端口, 非默认端口或测试实例时改这里
 db_user=cloudmart
