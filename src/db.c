@@ -40,7 +40,7 @@ MYSQL *db_open(void)
     /* 连接重试: WSL 等环境下瞬时 connect 失败偶发, 100ms 间隔重试 3 次 */
     for (int attempt = 0; attempt < 3; attempt++) {
         if (mysql_real_connect(g_db, g_cfg.db_host, g_cfg.db_user, g_cfg.db_pass,
-                               g_cfg.db_name, 0, NULL, 0))
+                               g_cfg.db_name, (unsigned)g_cfg.db_port, NULL, 0))
             return g_db;
         if (attempt < 2) usleep(100000);
     }
@@ -74,8 +74,9 @@ static int raw_exec(const char *sql)
     if (!db_open()) return -1;
     if (!sql[0]) fprintf(stderr, "[db] 空查询! fmt=[%s]\n", g_last_fmt ? g_last_fmt : "?");
     if (mysql_query(g_db, sql)) {
-        snprintf(g_errbuf, sizeof g_errbuf, "SQL错误: %s", mysql_error(g_db));
-        fprintf(stderr, "[db] %s | %s\n", g_errbuf, sql);
+        snprintf(g_errbuf, sizeof g_errbuf, "SQL错误(%u): %s",
+                 mysql_errno(g_db), mysql_error(g_db));
+        fprintf(stderr, "[db pid=%d] %s | %s\n", getpid(), g_errbuf, sql);
         return -1;
     }
     return 0;
@@ -140,15 +141,22 @@ void db_tx_commit(void)   { raw_exec("COMMIT"); }
 void db_tx_rollback(void) { raw_exec("ROLLBACK"); }
 
 /* ------------------------------------------------ 转义 -------------------- */
+/* 输入超过 2048 字节先行截断: 转义后至多翻倍, 保证绝不写出池边界。
+ * (当前上游 KV 值上限 256 字节, 此为纵深防御: 未来任何调用方传长串
+ *  也不会静默溢出静态池) */
+#define ESC_MAX_IN 2048
+
 char *esc(const char *s)
 {
-    static char pool[8][4097];           /* 输入不超过 2048 字节, 转义后至多翻倍 */
+    static char pool[8][2 * ESC_MAX_IN + 1];
     static int  idx = 0;
     if (!s) s = "";
     char *buf = pool[idx];
     idx = (idx + 1) % 8;
     if (!db_open()) { buf[0] = '\0'; return buf; }
-    unsigned long n = mysql_real_escape_string(g_db, buf, s, strlen(s));
-    if (n >= sizeof pool[0]) buf[sizeof pool[0] - 1] = '\0';
+    size_t in_len = strlen(s);
+    if (in_len > ESC_MAX_IN) in_len = ESC_MAX_IN;
+    mysql_real_escape_string(g_db, buf, s, (unsigned long)in_len);
+    buf[2 * ESC_MAX_IN] = '\0';          /* 双保险: 无论如何都以 NUL 收尾 */
     return buf;
 }

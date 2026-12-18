@@ -15,11 +15,13 @@
 typedef struct {
     int  port;                       /* 监听端口 */
     char db_host[64];                /* MySQL 地址 */
+    int  db_port;                    /* MySQL 端口(0=默认3306) */
     char db_user[64];
     char db_pass[64];
     char db_name[64];
     char base[64];                   /* URL 前缀, 部署在子路径时设为 /system */
     char web_root[256];              /* 静态文件目录 */
+    int  cookie_secure;              /* 1=会话 Cookie 加 Secure(纯 HTTPS 部署时开) */
 } AppCfg;
 
 extern AppCfg g_cfg;

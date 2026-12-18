@@ -64,9 +64,10 @@ void sess_login(int fd, const char *role, int ref_id,
     db_x("INSERT INTO session (token, role, ref_id, name, expires_at) "
          "VALUES ('%s','%s',%d,'%s', NOW() + INTERVAL 7 DAY)",
          esc(token), esc(role), ref_id, esc(name));
-    char cookie[128];
+    char cookie[160];
     snprintf(cookie, sizeof cookie,
-             "cm_token=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800", token);
+             "cm_token=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800%s",
+             token, g_cfg.cookie_secure ? "; Secure" : "");
     redirect(fd, loc, cookie);
 }
 

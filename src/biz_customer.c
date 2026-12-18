@@ -3,19 +3,12 @@
 #include "common.h"
 #include "biz.h"
 #include "render.h"
+#include "form.h"
 #include "db.h"
 
 #include <ctype.h>
 
 /* ------------------------------------------------ 小工具 ------------------ */
-
-/* 带提示跳转(msg 经 urlenc 统一编码, 见 render.c) */
-static void goto_msg(int fd, const char *path, const char *msg)
-{
-    char loc[256];
-    snprintf(loc, sizeof loc, "%s%s?msg=%s", g_cfg.base, path, urlenc(msg));
-    redirect(fd, loc, NULL);
-}
 
 /* 校验并规范化时间输入: 支持 "YYYY-MM-DDTHH:MM" 与 "YYYY-MM-DD HH:MM:SS" */
 static int valid_dt(const char *in, char *out, size_t n)
@@ -29,37 +22,6 @@ static int valid_dt(const char *in, char *out, size_t n)
         return 0;
     snprintf(out, n, "%04d-%02d-%02d %02d:%02d:00", y, mo, d, h, mi);
     return 1;
-}
-
-/* 商品下拉选项(含分区/价格/可用量), 供预订与现场登记表单复用 */
-void sb_product_options(SB *b, int sel)
-{
-    MYSQL_RES *res = db_q(
-        "SELECT p.product_id, p.name, p.spec, z.name, p.price, "
-        "       COALESCE(SUM(s.qty - s.reserved), 0) "
-        "FROM product p JOIN zone z ON z.zone_id = p.zone_id "
-        "LEFT JOIN stock s ON s.product_id = p.product_id "
-        "GROUP BY p.product_id, p.name, p.spec, z.name, p.price "
-        "ORDER BY p.product_id");
-    if (!res) return;
-    for (MYSQL_ROW r = mysql_fetch_row(res); r; r = mysql_fetch_row(res)) {
-        int id = atoi(r[0]);
-        sb_addf(b, "<option value=%d%s>%s %s(%s) ¥%.2f 余%s件</option>",
-                id, id == sel ? " selected" : "", h(r[1]), h(r[2]), h(r[3]),
-                atof(r[4]), r[5] ? r[5] : "0");
-    }
-    mysql_free_result(res);
-}
-
-/* 启用库位下拉选项 */
-void sb_slot_options(SB *b, int sel)
-{
-    MYSQL_RES *res = db_q("SELECT slot_id, code FROM slot WHERE active=1 ORDER BY code");
-    if (!res) return;
-    for (MYSQL_ROW r = mysql_fetch_row(res); r; r = mysql_fetch_row(res))
-        sb_addf(b, "<option value=%s%s>%s</option>", r[0],
-                atoi(r[0]) == sel ? " selected" : "", h(r[1]));
-    mysql_free_result(res);
 }
 
 /* ================================================ 首页商品目录 ============ */
@@ -194,11 +156,21 @@ void pg_login(int fd, Req *r, Session *s)
         int as_staff    = strcmp(fp(r, "as"), "staff") == 0;
 
         if (as_staff) {
+            /* 工号必须为纯数字("2xyz" 之类拒绝, 不做宽松前缀解析) */
+            if (!form_digits(acc)) {
+                goto_msg(fd, "/login", "工号须为纯数字");
+                return;
+            }
             MYSQL_RES *res = db_q(
                 "SELECT staff_id, name, role FROM staff WHERE staff_id=%ld "
                 "AND pwd_hash=%s AND work_status <> '离职'",
                 num_or(acc, 0), pwd_sql(pwd));
-            MYSQL_ROW row = res ? mysql_fetch_row(res) : NULL;
+            if (!res) {
+                /* 数据库故障与密码错误必须区分, 否则掩盖基础设施问题 */
+                goto_msg(fd, "/login", "系统繁忙,请稍后再试");
+                return;
+            }
+            MYSQL_ROW row = mysql_fetch_row(res);
             if (row) {
                 int    is_admin = strcmp(row[2], "admin") == 0;
                 sess_login(fd, is_admin ? "admin" : "clerk",
@@ -206,7 +178,7 @@ void pg_login(int fd, Req *r, Session *s)
                 mysql_free_result(res);
                 return;
             }
-            if (res) mysql_free_result(res);
+            mysql_free_result(res);
             goto_msg(fd, "/login", "工号或密码错误,或账号已离职");
             return;
         }
@@ -215,7 +187,11 @@ void pg_login(int fd, Req *r, Session *s)
             "SELECT customer_id, name FROM customer "
             "WHERE phone='%s' AND pwd_hash=%s",
             esc(acc), pwd_sql(pwd));
-        MYSQL_ROW row = res ? mysql_fetch_row(res) : NULL;
+        if (!res) {
+            goto_msg(fd, "/login", "系统繁忙,请稍后再试");
+            return;
+        }
+        MYSQL_ROW row = mysql_fetch_row(res);
         if (row) {
             char loc[128];
             snprintf(loc, sizeof loc, "%s/?msg=%s", B, urlenc("登录成功,欢迎回来"));
@@ -223,7 +199,7 @@ void pg_login(int fd, Req *r, Session *s)
             mysql_free_result(res);
             return;
         }
-        if (res) mysql_free_result(res);
+        mysql_free_result(res);
         goto_msg(fd, "/login", "账号或密码错误");
         return;
     }

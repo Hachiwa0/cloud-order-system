@@ -2,15 +2,19 @@
  * 只做正确性所需的最少事情:
  *   解析请求行 → 头部(取 Content-Length/Cookie) → 请求体;
  *   拆查询串与表单为 KV 数组; URL 解码(+ 与 %xx);
- *   子进程 alarm(15) 兜底防慢连接。 */
+ *   子进程 alarm(15) 兜底防慢连接;
+ *   协议级拒绝回真实状态码(头部超限 431 / 请求体超限 413);
+ *   主进程并发子进程上限 MAX_CHILDREN(超限回 503, 防连接风暴)。 */
 #include "common.h"
 #include "http.h"
 #include "db.h"
 
 #include <signal.h>
 #include <errno.h>
+#include <poll.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
@@ -85,7 +89,8 @@ const char *ck(const Req *r, const char *k)
 }
 
 /* ------------------------------------------------ 请求解析 ---------------- */
-/* 读到 \r\n\r\n 为止(头部), 再按 Content-Length 读 body; 返回 0 成功 */
+/* 读到 \r\n\r\n 为止(头部), 再按 Content-Length 读 body。
+ * 返回: 0 成功; -1 连接/格式错误(静默断开); 1 头部超限(回 431); 2 请求体超限(回 413) */
 static int read_request(int fd, Req *r)
 {
     memset(r, 0, sizeof *r);
@@ -103,12 +108,12 @@ static int read_request(int fd, Req *r)
         }
         if (head_end) break;
     }
-    if (!head_end) return -1;
+    if (!head_end) return 1;             /* 32KB 仍没读到头边界: 头部超限 */
 
     /* 2) 头部区另拷一份做行解析(不破坏 buf 里的请求体) */
     char head[8192];
+    if (head_end - 2 >= sizeof head) return 1;   /* 头部超过 8KB: 超限 */
     size_t hl = head_end - 2;                /* 去掉结尾的 \r\n, 留行结构给 strtok */
-    if (hl >= sizeof head) hl = sizeof head - 1;
     memcpy(head, buf, hl);
     head[hl] = '\0';
 
@@ -137,9 +142,9 @@ static int read_request(int fd, Req *r)
         }
     }
 
-    /* 5) 请求体: buf 里已带的部分 + 继续读满 Content-Length(上限保护) */
+    /* 5) 请求体: buf 里已带的部分 + 继续读满 Content-Length(超限直接拒绝) */
     if (content_len > 0) {
-        if (content_len > (long)sizeof r->body - 1) content_len = (long)sizeof r->body - 1;
+        if (content_len > (long)sizeof r->body - 1) return 2;
         size_t have = got - head_end;
         if (have > (size_t)content_len) have = (size_t)content_len;
         memcpy(r->body, buf + head_end, have);
@@ -169,7 +174,16 @@ static void send_all(int fd, const char *buf, size_t len)
 static void resp_raw(int fd, int code, const char *ctype,
                      const char *extra_hdr, const char *body, size_t blen)
 {
-    const char *brief = code == 200 ? "OK" : code == 303 ? "See Other" : "Error";
+    const char *brief = "Error";
+    switch (code) {
+    case 200: brief = "OK"; break;
+    case 303: brief = "See Other"; break;
+    case 404: brief = "Not Found"; break;
+    case 405: brief = "Method Not Allowed"; break;
+    case 413: brief = "Payload Too Large"; break;
+    case 431: brief = "Request Header Fields Too Large"; break;
+    case 503: brief = "Service Unavailable"; break;
+    }
     /* 每个响应都带构建指纹(部署后用于断言"线上跑的就是新二进制");
        HTML 响应附带基础安全头; 静态资源走缓存 */
     char build_hdr[64];
@@ -196,10 +210,16 @@ void resp_text(int fd, const char *body) { resp_raw(fd, 200, "text/plain", NULL,
 
 void resp_err(int fd, int code, const char *brief, const char *body)
 {
-    char ctype[64];
-    snprintf(ctype, sizeof ctype, "text/html");
-    resp_raw(fd, code, ctype, NULL, body, strlen(body));
-    (void)brief;
+    resp_raw(fd, code, "text/html", NULL, body, strlen(body));
+    (void)brief;                          /* 状态短语由 resp_raw 内置映射 */
+}
+
+/* 405: 变更型路由只接受 POST, GET 直达一律拒绝(封 GET 变更与跨站链接 CSRF) */
+void resp_405(int fd)
+{
+    static const char body[] =
+        "<div class=card><h2>405</h2><p>该操作仅接受 POST 提交</p></div>";
+    resp_raw(fd, 405, "text/html", "Allow: POST\r\n", body, sizeof body - 1);
 }
 
 void redirect(int fd, const char *loc, const char *cookie_line)
@@ -233,14 +253,33 @@ void serve_static(int fd, const char *fs_path, const char *url_ext)
     resp_raw(fd, 200, mime, "Cache-Control: max-age=3600\r\n", buf, n);
 }
 
-/* ------------------------------------------------ 服务循环 ---------------- */
+/* ------------------------------------------------ 连接处理 ---------------- */
 static char g_remote[48];                /* fork 前由 accept 循环填好, 子进程只读 */
+
+/* 早期拒绝后先排空再关: 客户端可能仍在发送剩余请求体, 直接 close 会触发
+ * RST 把我们刚发出的错误响应一并丢弃(客户端表现为"连接被重置"而非 431/413) */
+static void drain_then_close(int fd)
+{
+    shutdown(fd, SHUT_WR);
+    char sink[4096];
+    struct pollfd pf = { fd, POLLIN, 0 };
+    for (int i = 0; i < 100 && poll(&pf, 1, 100) == 1; i++)
+        if (recv(fd, sink, sizeof sink, 0) <= 0) break;
+    close(fd);
+}
 
 static void child_handler(int fd, void (*handler)(int, const Req *))
 {
     Req r;
     db_reset();                        /* 关键: 丢弃 fork 继承的连接, 自己重开 */
-    if (read_request(fd, &r) != 0) { close(fd); _exit(0); }
+    int rc = read_request(fd, &r);
+    if (rc != 0) {
+        /* 协议级拒绝要回正确状态码, 不允许静默断链 */
+        if (rc == 1) resp_err(fd, 431, NULL, "<h1>431</h1>");
+        else if (rc == 2) resp_err(fd, 413, NULL, "<h1>413</h1>");
+        drain_then_close(fd);
+        _exit(0);
+    }
     snprintf(r.remote, sizeof r.remote, "%s", g_remote);   /* 读完后补来源 IP */
     handler(fd, &r);
     printf("[req] %s %s <- %s\n", r.method, r.path, r.remote);
@@ -249,10 +288,34 @@ static void child_handler(int fd, void (*handler)(int, const Req *))
     _exit(0);
 }
 
+/* ------------------------------------------------ 服务循环 ---------------- */
+#define MAX_CHILDREN 128               /* 并发子进程上限: 防连接风暴打爆进程表 */
+static volatile sig_atomic_t g_children = 0;
+
+/* SIGCHLD 回收器: 每次唤醒把已退出的子进程全部收割并递减计数;
+ * 异常退出(被信号杀死/非零退出码)留痕, 便于定位崩溃类故障 */
+static void reaper(int sig)
+{
+    (void)sig;
+    int st;
+    pid_t pid;
+    while ((pid = waitpid(-1, &st, WNOHANG)) > 0) {
+        if (g_children > 0) g_children--;
+        if (WIFSIGNALED(st))
+            fprintf(stderr, "[http] 子进程 %d 被信号 %d 终止\n", pid, WTERMSIG(st));
+        else if (WIFEXITED(st) && WEXITSTATUS(st) != 0)
+            fprintf(stderr, "[http] 子进程 %d 退出码 %d\n", pid, WEXITSTATUS(st));
+    }
+}
+
 void http_serve(int port, void (*handler)(int fd, const Req *r),
                 void (*on_idle)(void))
 {
-    signal(SIGCHLD, SIG_IGN);            /* 子进程结束自动回收 */
+    struct sigaction sa = {0};
+    sa.sa_handler = reaper;             /* 回收 + 计数, 支持并发上限 */
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_RESTART;           /* 自动重启被 SIGCHLD 打断的 accept */
+    sigaction(SIGCHLD, &sa, NULL);
     signal(SIGPIPE, SIG_IGN);
 
     int srv = socket(AF_INET, SOCK_STREAM, 0);
@@ -292,6 +355,12 @@ void http_serve(int port, void (*handler)(int fd, const Req *r),
         char ip[INET_ADDRSTRLEN] = "-";
         inet_ntop(AF_INET, &cli.sin_addr, ip, sizeof ip);
         snprintf(g_remote, sizeof g_remote, "%s", ip);
+        /* 并发上限: 超过则快速回 503 并断开, 不再 fork */
+        if (g_children >= MAX_CHILDREN) {
+            resp_err(cfd, 503, NULL, "<h1>503</h1><p>系统繁忙,请稍后再试</p>");
+            close(cfd);
+            continue;
+        }
         if (on_idle) on_idle();          /* 有流量时也顺带推进节拍 */
         pid_t pid = fork();
         if (pid == 0) {                   /* 子进程: 处理单个请求 */
@@ -300,6 +369,7 @@ void http_serve(int port, void (*handler)(int fd, const Req *r),
             signal(SIGALRM, SIG_DFL);
             child_handler(cfd, handler);
         }
+        if (pid > 0) g_children++;
         close(cfd);
     }
 }

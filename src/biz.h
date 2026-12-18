@@ -1,5 +1,7 @@
 /* biz.h —— 业务路由处理函数一览
- * 顾客端(biz_customer) / 店员台(biz_clerk) / 管理后台(biz_admin) */
+ * 顾客端(biz_customer) / 店员台(biz_clerk) /
+ * 管理后台(biz_admin 概览 + biz_admin_goods 商品库存 + biz_admin_hr 员工排班
+ *          + biz_admin_ops 报表顾客) */
 #ifndef BIZ_H
 #define BIZ_H
 
@@ -52,9 +54,10 @@ long long customer_upsert(const char *name, const char *phone,
 long long visit_create(int customer_id, int product_id, int qty, int from_rid,
                        int staff_id, char *err, size_t errn);
 
-/* 下拉选项渲染(biz_customer.c 实现, 店员/后台表单复用) */
+/* 后台模块间共享(biz_admin.c 实现):
+ * - biz_admin_goods.c / _hr.c / _ops.c 复用子导航与统计卡片 */
 struct SB;                                       /* 见 render.h, 前置声明避免循环包含 */
-void sb_product_options(struct SB *b, int sel);  /* 商品选项 */
-void sb_slot_options(struct SB *b, int sel);     /* 库位选项 */
+void admin_subnav   (struct SB *b);              /* 后台子导航 */
+void admin_stat_card(struct SB *b, const char *label, const char *sql);
 
 #endif

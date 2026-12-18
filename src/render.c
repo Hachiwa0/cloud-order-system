@@ -68,6 +68,17 @@ const char *urlenc(const char *s)
     return o;
 }
 
+/* ------------------------------------------------ 跳转工具 ---------------- */
+void goto_msg(int fd, const char *path, const char *msg)
+{
+    char loc[256];
+    if (msg && msg[0])
+        snprintf(loc, sizeof loc, "%s%s?msg=%s", g_cfg.base, path, urlenc(msg));
+    else
+        snprintf(loc, sizeof loc, "%s%s", g_cfg.base, path);
+    redirect(fd, loc, NULL);
+}
+
 /* ------------------------------------------------ 页面骨架 ----------------- */
 /* 按登录角色生成导航链接 */
 static void nav_links(SB *b, const Session *s)

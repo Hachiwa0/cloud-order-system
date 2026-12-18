@@ -12,28 +12,36 @@ ART="/tmp/e2e-artifacts.$$"; mkdir -p "$ART"
 PASS=0; FAIL=0
 
 ck() { # ck <名称> <数据> <关键字( grep 基本正则)>
-  if echo "$2" | grep -q "$3"; then PASS=$((PASS+1)); echo "PASS $1";
+  if echo "$2" | grep -q -- "$3"; then PASS=$((PASS+1)); echo "PASS $1";
   else
     FAIL=$((FAIL+1)); echo "FAIL $1 (期望匹配: $3)"
     { echo "== $1"; echo "-- 期望: $3"; echo "-- 实际:"; echo "$2"; } >> "$ART/failures.txt"
   fi
 }
+# 数据库连接: 环境变量可覆盖(与 conf/app.conf 保持一致), 缺省为示例占位符
+DB_HOST="${DB_HOST:-127.0.0.1}"
+DB_USER="${DB_USER:-cloudmart}"
+DB_PASS="${DB_PASS:-CHANGE_ME_DB_PASSWORD}"
+DB_NAME="${DB_NAME:-cloudmart}"
+export MYSQL_PWD="$DB_PASS"
+DB_LOCAL=(mysql --default-character-set=utf8mb4 -h"$DB_HOST" -u"$DB_USER" "$DB_NAME" -N)
+
 qs() {
   # 本地跑查本机库; BASE 是 https 公网地址时经 SSH 查生产库
   # SQL 走 stdin, 规避 ssh 双层引号嵌套问题; 空结果重试一次抗瞬时连接抖动
   local r=""
   if [[ "$BASE" == https* ]]; then
     r=$(printf '%s' "$1" | ssh -o BatchMode=yes "${E2E_HOST:-ubuntu@203.0.113.10}" \
-      "mysql --default-character-set=utf8mb4 -ucloudmart -pCHANGE_ME_DB_PASSWORD cloudmart -N" 2>/dev/null)
+      "mysql --default-character-set=utf8mb4 -u$DB_USER -p$DB_PASS $DB_NAME -N" 2>/dev/null)
   else
-    r=$(mysql --default-character-set=utf8mb4 -ucloudmart -pCHANGE_ME_DB_PASSWORD -h127.0.0.1 cloudmart -N -e "$1" 2>/dev/null)
+    r=$("${DB_LOCAL[@]}" -e "$1" 2>/dev/null)
   fi
   if [ -z "$r" ]; then
     if [[ "$BASE" == https* ]]; then
       r=$(printf '%s' "$1" | ssh -o BatchMode=yes "${E2E_HOST:-ubuntu@203.0.113.10}" \
-        "mysql --default-character-set=utf8mb4 -ucloudmart -pCHANGE_ME_DB_PASSWORD cloudmart -N" 2>/dev/null)
+        "mysql --default-character-set=utf8mb4 -u$DB_USER -p$DB_PASS $DB_NAME -N" 2>/dev/null)
     else
-      r=$(mysql --default-character-set=utf8mb4 -ucloudmart -pCHANGE_ME_DB_PASSWORD -h127.0.0.1 cloudmart -N -e "$1" 2>/dev/null)
+      r=$("${DB_LOCAL[@]}" -e "$1" 2>/dev/null)
     fi
   fi
   echo "$r"
@@ -290,6 +298,42 @@ wait
 PAY_N=$(qs "SELECT COUNT(*) FROM payment WHERE visit_id=$VID4")
 ck "并发双结算只产生一笔收款" "$PAY_N" "^1$"
 ck "提货单恰好结算一次" "$(qs "SELECT status FROM visit WHERE visit_id=$VID4")" "已结算"
+
+echo "== 15b. 管理操作回归(死分支/垃圾数据/GET 变更防护) =="
+# 背景: 旧版 ad_slots/ad_staff/ad_shifts 各有两个并列的 method==POST 分支,
+# 第二支(启停/编辑/取消)永不可达 —— 提交实际落入第一支, 造成功能失效+垃圾账号
+TGL0=$(qs "SELECT active FROM slot WHERE slot_id=7")
+curl -s --max-time 20 -b "$TD/admin.jar" -X POST "$BASE/ad_slots" \
+  -d "action=toggle&slot_id=7" >/dev/null
+ck "库位启停生效" "$(qs "SELECT active FROM slot WHERE slot_id=7")" "^$((1-TGL0))$"
+curl -s --max-time 20 -b "$TD/admin.jar" -X POST "$BASE/ad_slots" \
+  -d "action=toggle&slot_id=7" >/dev/null
+ck "库位启停可还原" "$(qs "SELECT active FROM slot WHERE slot_id=7")" "^$TGL0$"
+
+curl -s --max-time 20 -b "$TD/admin.jar" -X POST "$BASE/ad_staff" \
+  -d "action=edit&edit_id=3&phone=13900000003&title=资深店员&work_status=在岗&perm=0&role=clerk" >/dev/null
+ck "员工编辑真正生效" "$(qs "SELECT title FROM staff WHERE staff_id=3")" "^资深店员$"
+ck "编辑不产生垃圾账号" "$(qs "SELECT COUNT(*) FROM staff WHERE name=''")" "^0$"
+ck "编辑非法电话被拒" \
+  "$(loc -b "$TD/admin.jar" -X POST "$BASE/ad_staff" -d "action=edit&edit_id=3&phone=abc&title=x&work_status=在岗&perm=0&role=clerk")" "参数不合法"
+curl -s --max-time 20 -b "$TD/admin.jar" -X POST "$BASE/ad_staff" \
+  -d "action=edit&edit_id=3&phone=13900000003&title=店员&work_status=在岗&perm=0&role=clerk" >/dev/null
+
+curl -s --max-time 20 -b "$TD/admin.jar" -X POST "$BASE/ad_shifts" \
+  -d "action=cancel&shift_id=2" >/dev/null
+ck "取消排班生效" "$(qs "SELECT status FROM shift WHERE shift_id=2")" "^已取消$"
+
+ck "空分区名被拒不建档" \
+  "$(loc -b "$TD/admin.jar" -X POST "$BASE/ad_zones" -d "name=&location=x")" "不能为空"
+ck "负阈值新增被拒" \
+  "$(loc -b "$TD/admin.jar" -X POST "$BASE/ad_product_add" -d "zone_id=1&name=负阈值$UNIQ&price=9.90&warn_qty=-1&slot_id=0&qty=0")" "参数不合法"
+ck "无垃圾分区" "$(qs "SELECT COUNT(*) FROM zone WHERE name=''")" "^0$"
+
+# 变更操作一律拒绝 GET 直达(封 GET 变更与跨站链接 CSRF)
+ck "GET 结算被拒(405)" "$(http_code -b "$TD/clerk.jar" "$BASE/cl_settle?vid=1&method=现金")" "405"
+ck "GET 预订被拒(405)" "$(http_code -b "$TD/cust.jar" "$BASE/reserve?product_id=1&qty=1&expect_time=$EXPECT")" "405"
+ck "GET 充值被拒(405)" "$(http_code -b "$TD/admin.jar" "$BASE/ad_recharge?customer_id=1&amount=100")" "405"
+ck "GET 预订未留痕" "$(qs "SELECT COUNT(*) FROM reservation WHERE customer_id=$NEW_ID AND product_id=1 AND qty=1 AND status='预订中'")" "^0$"
 
 echo "== 16. 数据对账(账实三角闭合) =="
 ck "对账:预留非负且不超持有" "$(qs "SELECT COUNT(*) FROM stock WHERE reserved<0 OR reserved>qty")" "^0$"

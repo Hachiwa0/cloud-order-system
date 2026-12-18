@@ -11,44 +11,49 @@
 #include <signal.h>
 
 /* ------------------------------------------------ 路由表 ------------------ */
-typedef struct { const char *path; const char *need; RouteFn fn; } Route;
+/* method: 'A'=任意(查询/渲染); 'P'=仅 POST(写操作, GET 直达回 405);
+ *         'D'=双模式(GET 渲染表单 / POST 提交, 处理器内部自判)。
+ * 'P' 的意义: 所有变更动作只接受表单 POST, 杜绝"GET 链接改数据"
+ * (跨站攻击者可诱导浏览器带 Cookie 发起顶级 GET 导航, 但发不出 POST,
+ *  配合 SameSite=Lax 双保险)。 */
+typedef struct { const char *path; const char *need; char method; RouteFn fn; } Route;
 
 /* robots.txt: 公网部署不希望被搜索引擎抓后台路径 */
 static void pg_robots(int fd, Req *r, Session *s);
 
 static Route routes[] = {
     /* 公共 */
-    {"/robots.txt", "", pg_robots},
+    {"/robots.txt", "", 'A', pg_robots},
     /* 顾客端 */
-    {"/",         "",        pg_home},
-    {"/reg",      "",        pg_reg},
-    {"/login",    "",        pg_login},
-    {"/logout",   "",        pg_logout},
-    {"/reserve",  "customer", pg_reserve},
-    {"/my",       "customer", pg_my},
-    {"/cancel",   "customer", pg_cancel},
-    {"/arrive",   "customer", pg_arrive},
+    {"/",         "",        'A', pg_home},
+    {"/reg",      "",        'D', pg_reg},
+    {"/login",    "",        'D', pg_login},
+    {"/logout",   "",        'A', pg_logout},
+    {"/reserve",  "customer", 'P', pg_reserve},
+    {"/my",       "customer", 'A', pg_my},
+    {"/cancel",   "customer", 'P', pg_cancel},
+    {"/arrive",   "customer", 'D', pg_arrive},
     /* 店员台(clerk 与 admin 皆可) */
-    {"/clerk",     "staff", cl_home},
-    {"/cl_verify", "staff", cl_verify},
-    {"/cl_settle", "staff", cl_settle},
-    {"/cl_walkin", "staff", cl_walkin},
-    {"/cl_brief",  "staff", cl_brief},
+    {"/clerk",     "staff", 'A', cl_home},
+    {"/cl_verify", "staff", 'P', cl_verify},
+    {"/cl_settle", "staff", 'P', cl_settle},
+    {"/cl_walkin", "staff", 'P', cl_walkin},
+    {"/cl_brief",  "staff", 'A', cl_brief},
     /* 管理后台 */
-    {"/admin",           "admin", ad_home},
-    {"/ad_products",     "admin", ad_products},
-    {"/ad_product_add",  "admin", ad_product_add},
-    {"/ad_product_edit", "admin", ad_product_edit},
-    {"/ad_stock_in",     "admin", ad_stock_in},
-    {"/ad_zones",        "admin", ad_zones},
-    {"/ad_slots",        "admin", ad_slots},
-    {"/ad_staff",        "admin", ad_staff},
-    {"/ad_shifts",       "admin", ad_shifts},
-    {"/ad_report",       "admin", ad_report},
-    {"/ad_customer",     "admin", ad_customer},
-    {"/ad_recharge",     "admin", ad_recharge},
-    {"/ad_tasks",        "admin", ad_tasks},
-    {"/ad_fix_stock",    "admin", ad_fix_stock},
+    {"/admin",           "admin", 'A', ad_home},
+    {"/ad_products",     "admin", 'A', ad_products},
+    {"/ad_product_add",  "admin", 'P', ad_product_add},
+    {"/ad_product_edit", "admin", 'D', ad_product_edit},
+    {"/ad_stock_in",     "admin", 'P', ad_stock_in},
+    {"/ad_zones",        "admin", 'D', ad_zones},
+    {"/ad_slots",        "admin", 'D', ad_slots},
+    {"/ad_staff",        "admin", 'D', ad_staff},
+    {"/ad_shifts",       "admin", 'D', ad_shifts},
+    {"/ad_report",       "admin", 'A', ad_report},
+    {"/ad_customer",     "admin", 'A', ad_customer},
+    {"/ad_recharge",     "admin", 'P', ad_recharge},
+    {"/ad_tasks",        "admin", 'A', ad_tasks},
+    {"/ad_fix_stock",    "admin", 'P', ad_fix_stock},
 };
 
 /* 角色门槛: ""=公开, customer=顾客, staff=店员或管理员, admin=仅管理员 */
@@ -93,6 +98,10 @@ static void dispatch(int fd, const Req *r)
             redirect(fd, loc, NULL);
             return;
         }
+        if (routes[i].method == 'P' && strcmp(r->method, "POST") != 0) {
+            resp_405(fd);              /* 变更操作拒绝 GET 直达 */
+            return;
+        }
         routes[i].fn(fd, (Req *)r, &s);
         return;
     }
@@ -119,11 +128,13 @@ static void cfg_set(const char *k, const char *v)
 {
     if      (!strcmp(k, "port"))    g_cfg.port = atoi(v);
     else if (!strcmp(k, "db_host")) snprintf(g_cfg.db_host, sizeof g_cfg.db_host, "%s", v);
+    else if (!strcmp(k, "db_port")) g_cfg.db_port = atoi(v);
     else if (!strcmp(k, "db_user")) snprintf(g_cfg.db_user, sizeof g_cfg.db_user, "%s", v);
     else if (!strcmp(k, "db_pass")) snprintf(g_cfg.db_pass, sizeof g_cfg.db_pass, "%s", v);
     else if (!strcmp(k, "db_name")) snprintf(g_cfg.db_name, sizeof g_cfg.db_name, "%s", v);
     else if (!strcmp(k, "base"))    snprintf(g_cfg.base, sizeof g_cfg.base, "%s", v);
     else if (!strcmp(k, "web_root"))snprintf(g_cfg.web_root, sizeof g_cfg.web_root, "%s", v);
+    else if (!strcmp(k, "cookie_secure")) g_cfg.cookie_secure = atoi(v);
 }
 
 static void load_conf(const char *path)
@@ -168,6 +179,7 @@ int main(int argc, char **argv)
     /* 默认值 */
     memset(&g_cfg, 0, sizeof g_cfg);
     g_cfg.port = 8088;
+    g_cfg.db_port = 3306;
     snprintf(g_cfg.db_host, sizeof g_cfg.db_host, "127.0.0.1");
     snprintf(g_cfg.db_user, sizeof g_cfg.db_user, "cloudmart");
     snprintf(g_cfg.db_pass, sizeof g_cfg.db_pass, "CHANGE_ME_DB_PASSWORD");

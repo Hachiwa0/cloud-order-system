@@ -217,6 +217,30 @@ CREATE TABLE daily_report (
   revenue DECIMAL(12,2) NOT NULL DEFAULT 0
 ) ENGINE=InnoDB COMMENT='每日营收汇总(定时任务生成)';
 
+-- --------------------------------------------------------------------------
+-- 二级索引: 服务高频查询路径(无索引时以下语句全部退化为全表扫描)
+--   顾客"我的订单"      reservation(customer_id)
+--   店员台/任务过期扫描  reservation(status, expect_time)
+--   我的提货单/对账      visit(customer_id) / visit(status, started_at)
+--   核验回查             visit(from_rid)
+--   报表区间聚合         payment(paid_at)
+--   入库轨迹             stock_in(product_id)
+--   会话清理             session(expires_at)
+--   任务日志审计         task_log(created_at)
+--   充值流水             recharge(customer_id)
+-- 存量库升级: 直接执行本文件的索引段或 db/indexes.sql
+-- --------------------------------------------------------------------------
+CREATE INDEX idx_reservation_cust   ON reservation (customer_id);
+CREATE INDEX idx_reservation_status ON reservation (status, expect_time);
+CREATE INDEX idx_visit_cust         ON visit (customer_id);
+CREATE INDEX idx_visit_status       ON visit (status, started_at);
+CREATE INDEX idx_visit_from_rid     ON visit (from_rid);
+CREATE INDEX idx_payment_paid       ON payment (paid_at);
+CREATE INDEX idx_stock_in_product   ON stock_in (product_id);
+CREATE INDEX idx_session_expires    ON session (expires_at);
+CREATE INDEX idx_task_log_created   ON task_log (created_at);
+CREATE INDEX idx_recharge_cust      ON recharge (customer_id);
+
 -- ==========================================================================
 -- 种子数据 (密码统一: 顾客 123456, 管理员 admin123, 店员 clerk123)
 -- SHA2 在导入时由 MySQL 直接计算, 不落明文

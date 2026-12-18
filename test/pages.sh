@@ -11,7 +11,7 @@ PASS=0; FAIL=0
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 page() { curl -s "$@"; }
 
-curl -s -c "$TD/cust.jar"  -X POST "$BASE/login" -d 'as=customer&account=110101199001011234&password=123456' -o /dev/null
+curl -s -c "$TD/cust.jar"  -X POST "$BASE/login" -d 'as=customer&account=13800000001&password=123456' -o /dev/null
 curl -s -c "$TD/clerk.jar" -X POST "$BASE/login" -d 'as=staff&account=2&password=clerk123' -o /dev/null
 curl -s -c "$TD/admin.jar" -X POST "$BASE/login" -d 'as=staff&account=1&password=admin123' -o /dev/null
 
@@ -48,9 +48,9 @@ sweep admin 管理员 "/admin" "/ad_products" "/ad_zones" "/ad_slots" "/ad_staff
 echo "== 静态资源 =="
 c=$(code "$BASE/static/style.css")
 [ "$c" = "200" ] && PASS=$((PASS+1)) || { FAIL=$((FAIL+1)); echo "FAIL style.css ($c)"; }
-# 404 由应用渲染成 200 状态 + "404" 文案页面(含回首页链接)
+# 404 必须是真实 404 状态码(语义正确), 正文含回首页链接
 notfound=$(page "$BASE/no-such-page-xyz")
-if [ "$(code "$BASE/no-such-page-xyz")" = "200" ] && echo "$notfound" | grep -q "404"; then
+if [ "$(code "$BASE/no-such-page-xyz")" = "404" ] && echo "$notfound" | grep -q "404"; then
   PASS=$((PASS+1))
 else
   FAIL=$((FAIL+1)); echo "FAIL 404 页面"

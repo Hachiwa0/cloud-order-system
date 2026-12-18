@@ -12,7 +12,7 @@ ART="/tmp/contract-artifacts.$$"; mkdir -p "$ART"
 PASS=0; FAIL=0
 
 ck() {
-  if echo "$2" | grep -q "$3"; then PASS=$((PASS+1)); echo "PASS $1";
+  if echo "$2" | grep -q -- "$3"; then PASS=$((PASS+1)); echo "PASS $1";
   else
     FAIL=$((FAIL+1)); echo "FAIL $1 (期望匹配: $3)"
     { echo "== $1"; echo "-- 期望: $3"; echo "-- 实际:"; echo "$2"; } >> "$ART/failures.txt"
@@ -41,6 +41,8 @@ LOGOUT=$(hdrs -H 'Cookie: cm_token=deadbeef' "$BASE/logout")
 ck "登出清除 Cookie(Max-Age=0)" "$(echo "$LOGOUT" | grep -i '^Set-Cookie:')" "Max-Age=0"
 
 echo "== C2. 安全头与构建指纹全响应存在 =="
+# 管理员会话(C3 的 405 用例需要已登录态)
+curl -s -c "$TD/adm.jar" -X POST "$BASE/login" -d 'as=staff&account=1&password=admin123' -o /dev/null
 for p in "/" "/login" "/reg"; do
   ck "HTML 安全头齐全($p)" "$(hdrs "$BASE$p" | grep -icE 'x-frame-options|x-content-type-options|cache-control|x-build')" "^4$"
 done
@@ -54,6 +56,11 @@ ck "登录页 200" "$(hdrs "$BASE/login" | grep "^HTTP/" | tail -1)" " 200"
 ck "robots.txt 200 + text/plain" "$(hdrs "$BASE/robots.txt" | grep -E '^[Hh][Tt][Tt][Pp]|^[Cc]ontent-[Tt]ype' | tr '\n' ' ')" "200 .*text/plain"
 ck "不存在页面 404" "$(hdrs "$BASE/no-such-page" | grep "^HTTP/" | tail -1)" " 404"
 ck "未知 POST 404" "$(hdrs -X POST "$BASE/no-such-post" | grep "^HTTP/" | tail -1)" " 404"
+ck "405 带 Allow: POST" "$(hdrs -b "$TD/adm.jar" "$BASE/ad_recharge?customer_id=1" | grep -iE '^[Hh][Tt][Tt][Pp]|^[Aa]llow' | tr '\n' ' ')" "405 .*Allow: POST"
+BIGHDR=$(python3 -c 'print("a"*40000)')
+ck "超长请求头回 431" "$(hdrs -H "X-Big: $BIGHDR" "$BASE/login" | grep "^HTTP/" | tail -1)" " 431"
+BIGBODY=$(python3 -c 'print("x"*20000)')
+ck "超长请求体回 413" "$(hdrs -X POST "$BASE/login" -d "k=$BIGBODY" | grep "^HTTP/" | tail -1)" " 413"
 TRAVRAW=$(curl -s --path-as-is --max-time 20 "$BASE/static/../")
 echo "$TRAVRAW" | grep -q "root:" && { FAIL=$((FAIL+1)); echo "FAIL 穿越泄露内容"; } || { PASS=$((PASS+1)); echo "PASS 穿越无内容泄露"; }
 

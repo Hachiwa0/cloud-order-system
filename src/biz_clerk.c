@@ -3,15 +3,10 @@
 #include "common.h"
 #include "biz.h"
 #include "render.h"
+#include "form.h"
 #include "db.h"
 
 /* ------------------------------------------------ 小工具 ------------------ */
-static void goto_msg(int fd, const char *path, const char *msg)
-{
-    char loc[256];
-    snprintf(loc, sizeof loc, "%s%s?msg=%s", g_cfg.base, path, urlenc(msg));
-    redirect(fd, loc, NULL);
-}
 
 /* 结算一张提货单: 扣库存 -> 扣余额(可选) -> 记流水 -> 单据完结, 全程事务 */
 static void settle_visit(int fd, Session *s, long vid, const char *method)
@@ -161,7 +156,7 @@ void cl_home(int fd, Req *r, Session *s)
     sb_product_options(&b, 0);
     sb_addf(&b, "</select><label>数量</label>"
         "<input name=qty type=number value=1 min=1 max=999></p>"
-        "<button>登记提货单</button></form></div>", B);
+        "<button>登记提货单</button></form></div>");
     page(fd, r, s, "店员台", b.p);
     sb_free(&b);
 }
@@ -201,13 +196,15 @@ void cl_verify(int fd, Req *r, Session *s)
     char *cust = db_one(
         "SELECT customer_id FROM reservation WHERE reservation_id=%ld", rid);
     if (db_x("UPDATE reservation SET status='已完成', slot_id=%ld WHERE reservation_id=%ld",
-             slot, rid) < 0 ||
+             slot, rid) != 1 ||
         !cust ||
+        /* INSERT..SELECT 须实际插入 1 行(商品被并发删除时 SELECT 空集
+         * 影响行数为 0, 旧写法 "<0" 会漏判, 造成"预订完成但提货单没建" */
         db_x("INSERT INTO visit (customer_id, product_id, slot_id, staff_id, qty, "
              "unit_price, status, from_rid) "
              "SELECT %s, %d, %ld, %d, %d, p.price, '进行中', %ld "
              "FROM product p WHERE p.product_id=%d",
-             cust, pid, slot, s->ref_id, qty, rid, pid) < 0) {
+             cust, pid, slot, s->ref_id, qty, rid, pid) != 1) {
         db_tx_rollback();
         goto_msg(fd, "/clerk", "核验写库失败,已回滚");
         return;
