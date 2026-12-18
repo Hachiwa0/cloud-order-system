@@ -1,0 +1,83 @@
+<!doctype html>
+<!-- 云仓优选 · 前端样式静态预览(浏览器直接打开即可, 无需启动服务)
+     标记 100% 复刻 C 端 render.c/biz_*.c 的真实输出(含无引号属性写法),
+     仅作为 web/style.css 的视觉效果核对页。 -->
+<html lang=zh-CN><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>样式预览 · 云仓优选库存系统</title>
+<link rel=stylesheet href="../web/style.css"></head><body>
+<header><div class=brand>📦 云仓优选</div><nav><a href="#">首页</a><a href="#">我的订单</a><a href="#">到店登记</a><span class=who>顾客 · 张三</span><a href="#">退出</a></nav></header>
+<div class=flash>预订成功,库存已预留,请按时到店(示例提示条)</div>
+<main>
+
+<div class=card><h2>在线预订</h2>
+<p>先预订锁库存,到店核验后取货,前台结算离店。</p>
+<form method=get class=row>
+<input name=kw placeholder=搜索商品 value="">
+<select name=zone><option value=0>全部分区</option><option value=1 selected>食品日用</option><option value=2>数码家电</option></select>
+<button>筛选</button></form></div>
+
+<div class=card><table><tr><th>商品</th><th>分区</th><th>单价</th><th>可用</th><th width=340>操作</th></tr>
+<tr><td><b>抽纸</b> <small>24包/箱</small></td><td>食品日用</td><td>¥39.90</td><td>116</td>
+<td><form method=post action="#" class=row><input type=hidden name=product_id value=1>
+<input name=qty type=number value=1 min=1 max=116 style="width:70px">
+<input name=expect_time type=datetime-local value=2026-12-18T15:00 required>
+<button>预订</button></form></td></tr>
+<tr><td><b>坚果礼盒</b> <small>8袋装</small></td><td>食品日用</td><td>¥88.00</td><td><b class=warn>缺货</b></td>
+<td class=muted>暂时缺货</td></tr>
+<tr><td><b>蓝牙耳机</b> <small>TWS白色</small></td><td>数码家电</td><td>¥129.00</td><td>29</td>
+<td><form method=post action="#" class=row><input type=hidden name=product_id value=4>
+<input name=qty type=number value=1 min=1 max=29 style="width:70px">
+<input name=expect_time type=datetime-local value=2026-12-18T15:00 required>
+<button>预订</button></form></td></tr></table></div>
+
+<div class=cards>
+<div class=stat><div class=stat-n>¥1,253.80</div><div class=stat-l>今日营收</div></div>
+<div class=stat><div class=stat-n>27</div><div class=stat-l>今日订单</div></div>
+<div class=stat><div class=stat-n>3</div><div class=stat-l>进行中提货单</div></div>
+<div class=stat><div class=stat-n>5</div><div class=stat-l>待核验预订</div></div>
+</div>
+
+<div class=tabs><a href="#">概览</a><a href="#">商品库存</a><a href="#">分区</a><a href="#">库位</a><a href="#">员工</a><a href="#">排班</a><a href="#">报表</a><a href="#">顾客</a><a href="#">任务日志</a>
+<form method=post action="#" class=row style=display:inline><button class=del>库存对账</button></form></div>
+
+<div class=card><h2>低库存预警(可用量 ≤ 阈值)</h2><table>
+<tr><th>商品</th><th>分区</th><th>可用量</th><th>预警阈值</th></tr>
+<tr><td>智能手表</td><td>数码家电</td><td><b class=warn>3</b></td><td>5</td></tr>
+<tr><td>鸡蛋</td><td>生鲜冷链</td><td><b class=warn>38</b></td><td>40</td></tr></table></div>
+
+<div class=card><h2>我的预订</h2><table>
+<tr><th>单号</th><th>商品</th><th>数量</th><th>预占库位</th><th>预计到店</th><th>状态</th><th>操作</th></tr>
+<tr><td>18</td><td>抽纸</td><td>2</td><td>A01</td><td>2026-12-18 15:00:00</td><td><b class=ok>预订中</b></td>
+<td><form method=post action="#" class=row><input type=hidden name=rid value=18><button class=del>取消</button></form></td></tr>
+<tr><td>15</td><td>充电宝</td><td>1</td><td>B01</td><td>2026-12-17 10:00:00</td><td>已完成</td><td>-</td></tr></table></div>
+
+<div class=card><h2>进行中提货单(待结算)</h2><table>
+<tr><th>单号</th><th>顾客</th><th>商品</th><th>数量</th><th>取货台</th><th>单价</th><th>应付</th><th>登记方式</th><th>结算</th></tr>
+<tr><td>22</td><td>张三</td><td>抽纸</td><td>2</td><td>A01</td><td>¥39.90</td><td><b>¥79.80</b></td><td>预订核验</td>
+<td><form method=post action="#" class=row><input type=hidden name=vid value=22>
+<select name=method><option>现金</option><option>会员余额</option></select><button>收款</button></form></td></tr></table></div>
+
+<div class="card narrow"><h2>登录</h2>
+<form method=post>
+<p><label>身份</label><label><input type=radio name=as value=customer checked>顾客</label> <label><input type=radio name=as value=staff>员工(工号)</label></p>
+<p><label>账号</label><input name=account type=tel inputmode=numeric maxlength=11 placeholder=顾客填11位手机号 required></p>
+<p><label>密码</label><input name=password type=password required></p>
+<p><button>登录</button> <a href="#">没有账号去注册</a></p></form>
+<p class=muted>初始账号:顾客手机号 13800000001/123456;店员 工号2/clerk123;管理员 工号1/admin123</p></div>
+
+<div class=card><h2>时段分布(区间订单按小时)</h2><table>
+<tr><th>时段</th><th>订单数</th><th width=320>分布</th><th>营收 ¥</th></tr>
+<tr><td>09:00-09:59</td><td>3</td><td><div style="background:#0a7d6f;height:10px;width:45px;border-radius:3px"></div></td><td>224.00</td></tr>
+<tr><td>14:00-14:59</td><td>9</td><td><div style="background:#0a7d6f;height:10px;width:135px;border-radius:3px"></div></td><td>933.80</td></tr>
+<tr><td>19:00-19:59</td><td>12</td><td><div style="background:#0a7d6f;height:10px;width:180px;border-radius:3px"></div></td><td>1262.00</td></tr></table></div>
+
+<div class=card><h2>商品与库存总表</h2><table>
+<tr><th>ID</th><th>商品</th><th>分区</th><th>单价</th><th>总量</th><th>预留</th><th>可用</th><th>阈值</th><th>库位分布</th><th>改</th></tr>
+<tr><td>1</td><td><b>抽纸</b> <small>24包/箱</small></td><td>食品日用</td><td>¥39.90</td><td>118</td><td>2</td><td>116</td><td>20</td>
+<td><small>A01:116/预2 </small></td><td><a href="#">改</a></td></tr></table></div>
+
+<p><a class=btn href="#">继续选购</a> <a class=btn href="#">到店登记</a></p>
+</main>
+<footer>云仓优选库存管理系统 · <a href="#">返回首页</a></footer>
+</body></html>

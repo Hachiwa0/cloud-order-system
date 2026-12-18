@@ -10,10 +10,21 @@ C 语言核心 + MySQL，模块化、无框架、人工可复现。
 |   由报表页销售排行与营收统计分开体现 |
 
 - 数据库设计：ER 图见 [docs/er.png](docs/er.png)（源文件 docs/er.dot，`dot -Tpng` 重新生成）；存量库升级索引执行 `db/indexes.sql`（幂等）
+- 设计原理：**[docs/design.md](docs/design.md)** —— 架构/一致性/安全/测试的设计论证（为什么这样设计）
+- 前端样式：浏览器直接打开 [docs/preview.html](docs/preview.html) 可离线预览全部组件效果（亮/暗色自适应）
 - 代码量：约 2900 行 C + 330 行 SQL，模块化、无框架、人工可复现
 - 测试：e2e 112 项 + 协议契约 25 项 + 全路由巡检 26 项 + 并发超卖攻防，全绿（见第 3 节）
 
 ![ER图](docs/er.png)
+
+**前端界面**（样式 v2：设计令牌 + 暗色自适应，浏览器打开
+[docs/preview.html](docs/preview.html) 可交互预览全部组件）：
+
+![首页](docs/screenshot-home.png)
+
+![后台](docs/screenshot-admin.png)
+
+**测试策略**（五层防线与测试纪律）：[docs/testing.md](docs/testing.md)
 
 ## 1. 业务流程与功能
 
