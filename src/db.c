@@ -18,8 +18,10 @@ int db_open(void) {
         mysql_options(db, MYSQL_SET_CHARSET_NAME, "utf8mb4");
         mysql_options(db, MYSQL_OPT_READ_TIMEOUT, &rd);
         mysql_options(db, MYSQL_OPT_WRITE_TIMEOUT, &wr);
+        /* MySQL 8 客户端与旧版 MariaDB 握手可能退回 latin1；连接后再次确认字符集。 */
         if (mysql_real_connect(db, g_cfg.db_host, g_cfg.db_user, g_cfg.db_pass,
-                               g_cfg.db_name, g_cfg.db_port, NULL, 0)) return 1;
+                               g_cfg.db_name, g_cfg.db_port, NULL, 0) &&
+            mysql_set_character_set(db, "utf8mb4") == 0) return 1;
         fprintf(stderr, "[db] 连接失败: %s\n", mysql_error(db));
         db_close();
     }

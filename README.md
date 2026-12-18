@@ -10,7 +10,7 @@ C 语言核心 + MySQL，模块化、无框架、人工可复现。
 - 数据库设计：ER 图见 [docs/er.png](docs/er.png)（源文件 docs/er.dot，`dot -Tpng` 重新生成）；存量库升级索引执行 `db/indexes.sql`（幂等）
 - 设计原理：**[docs/design.md](docs/design.md)** —— 架构/一致性/安全/测试的设计论证（为什么这样设计）
 - 离线预览：[商品目录与后台](docs/preview.html)；[重构审计与验证记录](docs/review.md)
-- 后端：1,451 行 C（含头文件），保留原有 HTTP 路由、主要表单字段和数据库表结构
+- 后端：1,453 行 C（含头文件），保留原有 HTTP 路由、主要表单字段和数据库表结构
 - 验证：从项目根目录用普通用户执行 `bash test/isolated.sh`，本地新建临时 MariaDB 实例与应用，测试后自动关闭。无需配置现有数据库。
 
 ![ER图](docs/er.png)
@@ -138,7 +138,7 @@ location /system/ {
 服务管理：`sudo systemctl restart inventory`；日志：`journalctl -u inventory -f`。
 数据库每日 03:30 自动备份到 `~/backups/`（保留 7 份，`deploy/backup.timer`）。
 存量库升级索引（幂等，可重复执行）：`mysql ... < db/indexes.sql`。
-整套回归限专用测试库；部署后只核对构建指纹和只读页面。本次重构未部署到公网。
+整套回归限专用测试库；部署后只核对构建指纹和只读页面。仓库中的主机和域名是示例，不代表实际站点。
 
 ## 5. 定时任务（task.c，30 秒一轮）
 
